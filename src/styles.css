@@ -518,3 +518,24 @@ details.unpinned[open] summary::before { transform: rotate(90deg); }
 /* Place cards: a short preview only. The full description lives in the place's listing (tap the card). */
 .place-card .item-sub { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .place-card .item-notes { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+
+/* Who-pays-who breakdown and person summary */
+.tappable { cursor: pointer; }
+.owe.tappable:hover .who, .bal.tappable:hover > span:first-child { color: var(--accent); }
+.bal.tappable > span:first-child { display: inline-flex; align-items: center; gap: 4px; }
+.bal.tappable > span:first-child .i { color: var(--muted); }
+.pair-total { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.pair-total .amt { font: 500 28px/34px var(--mono); }
+.pair-list { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin-bottom: 12px; }
+.pair-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pair-row[role=button] { cursor: pointer; }
+.pair-what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.pair-what .i { display: inline; vertical-align: -2px; margin-right: 4px; }
+.pair-row .amt { font: 400 14px/20px var(--mono); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.pair-row .amt.pos { color: var(--pos); }
+.pair-sum { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; background: var(--raised); margin-bottom: 12px; font-size: 14px; }
+.pair-sum > div { display: flex; justify-content: space-between; gap: 12px; }
+.pair-sum .amt { font-family: var(--mono); white-space: nowrap; }
+.pair-sum .total { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 600; }
+.person-h { font-size: 13px; font-weight: 600; color: var(--text2); margin: 16px 0 6px; }
+.pair-what .when { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }

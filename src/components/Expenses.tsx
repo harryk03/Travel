@@ -28,6 +28,9 @@ export function Expenses() {
   const myPaid = mine.filter((e) => e.paid_by === myId && !(e.shares.length === 1 && e.shares[0].traveller_id === myId)).reduce((a, e) => a + e.amount, 0);
   const myPrivate = mine.filter((e) => e.is_private).reduce((a, e) => a + myShareOf(e), 0);
   const [mineOpen, setMineOpen] = useState(false);
+  // Detail views: one line of "Who pays who" (its expenses and repayments), or one person's summary.
+  const [pair, setPair] = useState<{ s: Settlement; isPrivate: boolean } | null>(null);
+  const [person, setPerson] = useState<string | null>(null);
   const isPersonal = (e: Expense) => e.kind === 'expense' && e.paid_by === myId && e.shares.length === 1 && e.shares[0].traveller_id === myId;
   const myItems = mine.filter((e) => myShareOf(e) > 0).sort((a, b) => (a.spent_on < b.spent_on ? 1 : a.spent_on > b.spent_on ? -1 : 0));
   const myPersonal = myItems.filter(isPersonal).reduce((a, e) => a + e.amount, 0);
@@ -179,8 +182,9 @@ export function Expenses() {
                 const v = net[currency][t.id] ?? 0;
                 const owed = roundUpOwed(v, currency);
                 return (
-                  <div key={t.id} className="bal">
-                    <span>{t.name}</span>
+                  <div key={t.id} className="bal tappable" role="button" tabIndex={0} onClick={() => setPerson(t.id)}
+                    onKeyDown={(ev) => ev.key === 'Enter' && setPerson(t.id)} aria-label={`${t.name}: details`}>
+                    <span>{t.name}<Icon name="right" size={14} /></span>
                     <span className={`amt ${owed === 0 ? 'muted' : v > 0 ? 'pos' : 'neg'}`}>
                       {owed === 0 ? 'settled' : v > 0 ? `gets back ${formatMoney(owed, currency, true)}` : `owes ${formatMoney(owed, currency, true)}`}
                     </span>
@@ -215,17 +219,19 @@ export function Expenses() {
           {plan.length === 0 && privatePlan.length === 0 ? <p className="muted">Everyone’s square in {currency}</p> : (
             <div className="ledger">
               {plan.map((s, i) => (
-                <div key={'g' + i} className="owe">
+                <div key={'g' + i} className="owe tappable" role="button" tabIndex={0} onClick={() => setPair({ s, isPrivate: false })}
+                  onKeyDown={(ev) => ev.key === 'Enter' && setPair({ s, isPrivate: false })}>
                   <span className="who">{name(s.from)}<span className="arrow">→</span>{name(s.to)}</span>
                   <span className="amt">{formatMoney(s.amount, s.currency, true)}</span>
-                  {!offline && <button className="btn btn-sm" onClick={() => repay(s)}>Record</button>}
+                  {!offline && <button className="btn btn-sm" onClick={(ev) => { ev.stopPropagation(); repay(s); }}>Record</button>}
                 </div>
               ))}
               {privatePlan.map((s, i) => (
-                <div key={'p' + i} className="owe private">
+                <div key={'p' + i} className="owe private tappable" role="button" tabIndex={0} onClick={() => setPair({ s, isPrivate: true })}
+                  onKeyDown={(ev) => ev.key === 'Enter' && setPair({ s, isPrivate: true })}>
                   <span className="who"><Icon name="lock" size={14} />{name(s.from)}<span className="arrow">→</span>{name(s.to)}</span>
                   <span className="amt">{formatMoney(s.amount, s.currency, true)}</span>
-                  {!offline && <button className="btn btn-sm" onClick={() => repay(s, true)}>Record</button>}
+                  {!offline && <button className="btn btn-sm" onClick={(ev) => { ev.stopPropagation(); repay(s, true); }}>Record</button>}
                 </div>
               ))}
             </div>
@@ -234,8 +240,120 @@ export function Expenses() {
         </section>
       </div>
 
+      {pair && !form && (
+        <PairSheet s={pair.s} list={pair.isPrivate ? priv : shared} name={name} isPrivate={pair.isPrivate}
+          onOpen={offline ? undefined : (e) => setForm(e)} onRecord={offline ? undefined : () => { repay(pair.s, pair.isPrivate); setPair(null); }}
+          onClose={() => setPair(null)} />
+      )}
+      {person && !form && !pair && (
+        <PersonSheet id={person} currency={currency} shared={shared} plan={plan} privatePlan={privatePlan} name={name}
+          onPair={(s, isPrivate) => setPair({ s, isPrivate })} onOpen={offline ? undefined : (e) => setForm(e)} onClose={() => setPerson(null)} />
+      )}
       {form && <ExpenseForm initial={form} onClose={() => setForm(null)} />}
     </div>
+  );
+}
+
+/** Every expense and repayment between two people, and how they add up to the line in "Who pays who". */
+function PairSheet({ s, list, name, isPrivate, onOpen, onRecord, onClose }: {
+  s: Settlement; list: Expense[]; name: (id: string) => string; isPrivate: boolean;
+  onOpen?: (e: Expense) => void; onRecord?: () => void; onClose: () => void;
+}) {
+  const { from, to, currency } = s;
+  const shareOf = (e: Expense, id: string) => e.shares.find((x) => x.traveller_id === id)?.amount ?? 0;
+  // +: "from" owes "to" this much more; −: "to" owes "from" (it reduces the line).
+  const rows = list.filter((e) => e.currency === currency).flatMap((e) => {
+    if (e.paid_by === to && shareOf(e, from) > 0) return [{ e, v: shareOf(e, from) }];
+    if (e.paid_by === from && shareOf(e, to) > 0) return [{ e, v: -shareOf(e, to) }];
+    return [];
+  }).sort((a, b) => (a.e.spent_on < b.e.spent_on ? -1 : a.e.spent_on > b.e.spent_on ? 1 : 0));
+  const owed = round(rows.filter((r) => r.v > 0).reduce((a, r) => a + r.v, 0), currency);
+  const back = round(-rows.filter((r) => r.v < 0).reduce((a, r) => a + r.v, 0), currency);
+  const net = round(owed - back, currency);
+  const label = (e: Expense) => (e.kind === 'repayment' ? `${name(e.paid_by)} paid ${name(e.shares[0]?.traveller_id ?? '')}` : e.description || 'Expense');
+  const sub = (e: Expense, v: number) => e.kind === 'repayment'
+    ? `Repayment · ${fmtDay(e.spent_on)}`
+    : `Share of ${formatMoney(e.amount, currency)} · paid by ${name(e.paid_by)} · ${fmtDay(e.spent_on)}`;
+  return (
+    <Sheet title={`${name(from)} → ${name(to)}`} onClose={onClose}
+      footer={<><span className="spacer" />{onRecord && <button className="btn btn-primary" onClick={onRecord}>Record a payment</button>}</>}>
+      <p className="pair-total"><span className="amt">{formatMoney(s.amount, currency, true)}</span>
+        <span className="muted small">{isPrivate ? 'Private · ' : ''}Exact {formatMoney(net, currency)}, rounded up to pay</span></p>
+      <div className="pair-list">
+        {rows.map(({ e, v }) => (
+          <div key={e.id} className="pair-row" role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen ? () => onOpen(e) : undefined}>
+            <span className="pair-what">{label(e)}<span className="when">{sub(e, v)}</span></span>
+            <span className={`amt ${v < 0 ? 'pos' : ''}`}>{v < 0 ? '−' : '+'}{formatMoney(Math.abs(v), currency)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="pair-sum">
+        <div><span>Shares of {name(to)}’s payments</span><span className="amt">{formatMoney(owed, currency)}</span></div>
+        {back > 0 && <div><span>Less repayments and shares the other way</span><span className="amt">−{formatMoney(back, currency)}</span></div>}
+        <div className="total"><span>Still to pay</span><span className="amt">{formatMoney(net, currency)}</span></div>
+      </div>
+      <p className="muted small">Only expenses between these two people count here. Tap one to open it.</p>
+    </Sheet>
+  );
+}
+
+/** One person's money in this currency: what they paid, their share, what's been paid back, and who owes whom. */
+function PersonSheet({ id, currency, shared, plan, privatePlan, name, onPair, onOpen, onClose }: {
+  id: string; currency: Currency; shared: Expense[]; plan: Settlement[]; privatePlan: Settlement[]; name: (id: string) => string;
+  onPair: (s: Settlement, isPrivate: boolean) => void; onOpen?: (e: Expense) => void; onClose: () => void;
+}) {
+  const list = shared.filter((e) => e.currency === currency);
+  const exp = list.filter((e) => e.kind === 'expense');
+  const shareOf = (e: Expense) => e.shares.find((x) => x.traveller_id === id)?.amount ?? 0;
+  const paidUpfront = exp.filter((e) => e.paid_by === id).reduce((a, e) => a + e.amount, 0);
+  const share = exp.reduce((a, e) => a + shareOf(e), 0);
+  const sent = list.filter((e) => e.kind === 'repayment' && e.paid_by === id);
+  const got = list.filter((e) => e.kind === 'repayment' && e.shares[0]?.traveller_id === id);
+  const lines = [...plan.map((s) => ({ s, p: false })), ...privatePlan.map((s) => ({ s, p: true }))].filter(({ s }) => s.from === id || s.to === id);
+  const items = exp.filter((e) => shareOf(e) > 0 || e.paid_by === id).sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1));
+  return (
+    <Sheet title={name(id)} onClose={onClose}>
+      <div className="pair-sum person">
+        <div><span>Paid upfront for the group</span><span className="amt">{formatMoney(paidUpfront, currency)}</span></div>
+        <div><span>Share of everything</span><span className="amt">{formatMoney(share, currency)}</span></div>
+        <div><span>Paid back to others</span><span className="amt">{formatMoney(sent.reduce((a, e) => a + e.amount, 0), currency)}</span></div>
+        <div><span>Received back</span><span className="amt">{formatMoney(got.reduce((a, e) => a + e.amount, 0), currency)}</span></div>
+      </div>
+      <h3 className="person-h">Still to settle</h3>
+      {lines.length === 0 ? <p className="muted small">Nothing to settle in {currency}</p> : (
+        <div className="pair-list">
+          {lines.map(({ s, p }, i) => (
+            <div key={i} className="pair-row" role="button" tabIndex={0} onClick={() => onPair(s, p)}>
+              <span className="pair-what">{p && <Icon name="lock" size={14} />}{s.from === id ? `Pays ${name(s.to)}` : `Gets from ${name(s.from)}`}</span>
+              <span className={`amt ${s.to === id ? 'pos' : ''}`}>{formatMoney(s.amount, currency, true)}<Icon name="right" size={14} /></span>
+            </div>
+          ))}
+        </div>
+      )}
+      <h3 className="person-h">Expenses they’re in</h3>
+      <div className="pair-list">
+        {items.length === 0 ? <p className="muted small">None yet</p> : items.map((e) => (
+          <div key={e.id} className="pair-row" role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen ? () => onOpen(e) : undefined}>
+            <span className="pair-what">{e.description || 'Expense'}<span className="when">{fmtDay(e.spent_on)}{e.paid_by === id ? ` · paid ${formatMoney(e.amount, currency)}` : ` · paid by ${name(e.paid_by)}`}</span></span>
+            <span className="amt">{formatMoney(shareOf(e), currency)}</span>
+          </div>
+        ))}
+      </div>
+      {(sent.length > 0 || got.length > 0) && (
+        <>
+          <h3 className="person-h">Repayments</h3>
+          <div className="pair-list">
+            {[...sent, ...got].sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1)).map((e) => (
+              <div key={e.id} className="pair-row" role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen ? () => onOpen(e) : undefined}>
+                <span className="pair-what">{e.paid_by === id ? `Paid ${name(e.shares[0]?.traveller_id ?? '')}` : `Received from ${name(e.paid_by)}`}<span className="when">{fmtDay(e.spent_on)}</span></span>
+                <span className={`amt ${e.paid_by === id ? '' : 'pos'}`}>{formatMoney(e.amount, currency)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="muted small">Shared expenses only. Private ones stay between the people in them.</p>
+    </Sheet>
   );
 }
 
