@@ -70,8 +70,12 @@ export function Expenses() {
   });
   const pickTab = (v: Tab) => { setTab(v); try { localStorage.setItem('expenses-tab', v); } catch { /* not saved */ } };
   const byDate = (a: Expense, b: Expense) => (a.spent_on < b.spent_on ? 1 : a.spent_on > b.spent_on ? -1 : 0);
-  const costs = expenses.filter((e) => e.kind === 'expense').sort(byDate);
-  const payments = expenses.filter((e) => e.kind === 'repayment').sort(byDate);
+  const costs = expenses.filter((e) => e.kind === 'expense' && e.currency === currency).sort(byDate);
+  const payments = expenses.filter((e) => e.kind === 'repayment' && e.currency === currency).sort(byDate);
+  const withWho = (e: Expense) => {
+    const others = e.shares.map((x) => x.traveller_id).filter((t) => t !== e.paid_by);
+    return others.length === 0 ? 'personal' : `with ${others.map((t) => (t === myId ? 'you' : name(t))).join(', ')}`;
+  };
   const who = (id: string) => (id === myId ? 'You' : name(id));
   const months = (list: Expense[]) => {
     const out: Array<[string, Expense[]]> = [];
@@ -88,7 +92,6 @@ export function Expenses() {
     kind: 'repayment', amount: s.amount, currency: s.currency, paid_by: s.from, split_type: 'custom',
     shares: [{ traveller_id: s.to, amount: s.amount }], description: 'Repayment', is_private: isPrivate,
   });
-  const people = (e: Expense) => [...new Set([e.paid_by, ...e.shares.map((s) => s.traveller_id)])].map(name).join(', ');
 
   return (
     <div className="page">
@@ -111,7 +114,7 @@ export function Expenses() {
 
       {tab === 'expenses' && (
         <section className="section ex-pane">
-          {costs.length === 0 ? <Empty title="No expenses yet" /> : months(costs).map(([m, list]) => (
+          {costs.length === 0 ? <Empty title={`No ${currency} expenses yet`} /> : months(costs).map(([m, list]) => (
             <div key={m} className="ex-month">
               <div className="section-head"><h2 className="section-title">{m}</h2><span className="section-meta">{list.length}</span></div>
               <div className="list">
@@ -120,7 +123,7 @@ export function Expenses() {
                     onKeyDown={(ev) => !offline && ev.key === 'Enter' && setForm(e)}>
                     <span className="exp-title">{e.description || 'Expense'}{e.is_private && <Icon name="lock" size={14} />}</span>
                     <span className="exp-amt">{formatMoney(e.amount, e.currency)}</span>
-                    <span className="exp-sub">{who(e.paid_by)} · {e.is_private ? people(e) : `${e.shares.length} ${e.shares.length === 1 ? 'person' : 'people'}`} · {fmtDay(e.spent_on)}</span>
+                    <span className="exp-sub">{who(e.paid_by)} · {e.is_private ? withWho(e) : `${e.shares.length} ${e.shares.length === 1 ? 'person' : 'people'}`} · {fmtDay(e.spent_on)}</span>
                   </div>
                 ))}
               </div>
@@ -131,7 +134,7 @@ export function Expenses() {
 
       {tab === 'payments' && (
         <section className="section ex-pane">
-          {payments.length === 0 ? <Empty title="No payments yet">When someone pays someone back, tap Record in Balances</Empty> : months(payments).map(([m, list]) => (
+          {payments.length === 0 ? <Empty title={`No ${currency} payments yet`}>When someone pays someone back, tap Record in Balances</Empty> : months(payments).map(([m, list]) => (
             <div key={m} className="ex-month">
               <div className="section-head"><h2 className="section-title">{m}</h2><span className="section-meta">{list.length}</span></div>
               <div className="list">
@@ -264,7 +267,7 @@ export function Expenses() {
           </section>
 
           </div>
-        <section className="section">
+        <section className="section ledger-col">
           <div className="section-head"><h2 className="section-title">Who pays who</h2><span className="section-meta">Rounded up</span></div>
           {plan.length === 0 && privatePlan.length === 0 ? <p className="muted">Everyone’s square in {currency}</p> : (
             <div className="ledger">
