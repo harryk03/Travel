@@ -64,7 +64,25 @@ export function Expenses() {
   spent.forEach((e) => paid.set(e.paid_by, (paid.get(e.paid_by) ?? 0) + e.amount));
   const payers = [...paid.entries()].sort((a, b) => b[1] - a[1]);
   const shades = ['var(--accent)', 'var(--text2)', 'var(--muted)', 'var(--line-strong)'];
-  const shown = expenses;
+  type Tab = 'expenses' | 'payments' | 'balances';
+  const [tab, setTab] = useState<Tab>(() => {
+    try { const v = localStorage.getItem('expenses-tab'); return v === 'payments' || v === 'balances' ? v : 'expenses'; } catch { return 'expenses'; }
+  });
+  const pickTab = (v: Tab) => { setTab(v); try { localStorage.setItem('expenses-tab', v); } catch { /* not saved */ } };
+  const byDate = (a: Expense, b: Expense) => (a.spent_on < b.spent_on ? 1 : a.spent_on > b.spent_on ? -1 : 0);
+  const costs = expenses.filter((e) => e.kind === 'expense').sort(byDate);
+  const payments = expenses.filter((e) => e.kind === 'repayment').sort(byDate);
+  const who = (id: string) => (id === myId ? 'You' : name(id));
+  const months = (list: Expense[]) => {
+    const out: Array<[string, Expense[]]> = [];
+    for (const e of list) {
+      const d = new Date(`${e.spent_on}T00:00:00`);
+      const m = d.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
+      const last = out[out.length - 1];
+      if (last && last[0] === m) last[1].push(e); else out.push([m, [e]]);
+    }
+    return out;
+  };
 
   const repay = (s: Settlement, isPrivate = false) => setForm({
     kind: 'repayment', amount: s.amount, currency: s.currency, paid_by: s.from, split_type: 'custom',
@@ -81,8 +99,59 @@ export function Expenses() {
 
       <Segmented value={currency} onChange={setCurrency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
 
-      <div className="ex-grid">
-        <div>
+      <div className="ex-stats">
+        <div><span>Group spend</span><b>{formatMoney(total, currency, true)}</b></div>
+        {myId && <div><span>You paid</span><b>{formatMoney(myPaid, currency, true)}</b></div>}
+        {myId && <div><span>Your share</span><b>{formatMoney(myShare, currency, true)}</b></div>}
+      </div>
+
+      <div className="ex-tabs">
+        <Segmented value={tab} onChange={pickTab} options={[{ value: 'expenses', label: 'Expenses' }, { value: 'payments', label: 'Payments' }, { value: 'balances', label: 'Balances' }]} />
+      </div>
+
+      {tab === 'expenses' && (
+        <section className="section ex-pane">
+          {costs.length === 0 ? <Empty title="No expenses yet" /> : months(costs).map(([m, list]) => (
+            <div key={m} className="ex-month">
+              <div className="section-head"><h2 className="section-title">{m}</h2><span className="section-meta">{list.length}</span></div>
+              <div className="list">
+                {list.map((e) => (
+                  <div key={e.id} className="exp" role="button" tabIndex={0} onClick={offline ? undefined : () => setForm(e)}
+                    onKeyDown={(ev) => !offline && ev.key === 'Enter' && setForm(e)}>
+                    <span className="exp-title">{e.description || 'Expense'}{e.is_private && <Icon name="lock" size={14} />}</span>
+                    <span className="exp-amt">{formatMoney(e.amount, e.currency)}</span>
+                    <span className="exp-sub">{who(e.paid_by)} · {e.is_private ? people(e) : `${e.shares.length} ${e.shares.length === 1 ? 'person' : 'people'}`} · {fmtDay(e.spent_on)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {tab === 'payments' && (
+        <section className="section ex-pane">
+          {payments.length === 0 ? <Empty title="No payments yet">When someone pays someone back, tap Record in Balances</Empty> : months(payments).map(([m, list]) => (
+            <div key={m} className="ex-month">
+              <div className="section-head"><h2 className="section-title">{m}</h2><span className="section-meta">{list.length}</span></div>
+              <div className="list">
+                {list.map((e) => (
+                  <div key={e.id} className="exp" role="button" tabIndex={0} onClick={offline ? undefined : () => setForm(e)}
+                    onKeyDown={(ev) => !offline && ev.key === 'Enter' && setForm(e)}>
+                    <span className="exp-title">{who(e.paid_by)} paid {e.shares[0]?.traveller_id === myId ? 'you' : name(e.shares[0]?.traveller_id ?? '')}{e.is_private && <Icon name="lock" size={14} />}</span>
+                    <span className="exp-amt">{formatMoney(e.amount, e.currency)}</span>
+                    <span className="exp-sub">{fmtDay(e.spent_on)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {tab === 'balances' && (
+        <div className="ex-grid">
+          <div>
           {myId && (
             <section className={`card spend mine ${mineOpen ? 'open' : ''}`}>
               <button type="button" className="mine-head" onClick={() => setMineOpen(!mineOpen)} aria-expanded={mineOpen}>
@@ -194,27 +263,8 @@ export function Expenses() {
             </div>
           </section>
 
-          <section className="section">
-            <div className="section-head"><h2 className="section-title">All expenses</h2><span className="section-meta">{shown.length}</span></div>
-            {shown.length === 0 ? <Empty title="No expenses yet" /> : (
-              <div className="list">
-                {shown.map((e) => (
-                  <div key={e.id} className={`exp ${e.kind}`} role="button" tabIndex={0} onClick={offline ? undefined : () => setForm(e)}
-                    onKeyDown={(ev) => !offline && ev.key === 'Enter' && setForm(e)}>
-                    <span className="exp-title">{e.kind === 'repayment' ? `${name(e.paid_by)} paid ${name(e.shares[0]?.traveller_id ?? '')}` : e.description || 'Expense'}</span>
-                    <span className="exp-amt">{formatMoney(e.amount, e.currency)}</span>
-                    <span className="exp-sub">
-                      {e.kind === 'repayment' ? 'Repayment' : `Paid by ${name(e.paid_by)} · ${e.split_type === 'equal' ? `split ${e.shares.length} ways` : 'custom split'}`} · {fmtDay(e.spent_on)}
-                    </span>
-                    {e.is_private && <span className="exp-private"><Icon name="lock" size={14} />Private · {people(e)}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <section className="section ledger-col">
+          </div>
+        <section className="section">
           <div className="section-head"><h2 className="section-title">Who pays who</h2><span className="section-meta">Rounded up</span></div>
           {plan.length === 0 && privatePlan.length === 0 ? <p className="muted">Everyone’s square in {currency}</p> : (
             <div className="ledger">
@@ -238,7 +288,8 @@ export function Expenses() {
           )}
           {privatePlan.length > 0 && <p className="ledger-note"><Icon name="lock" size={14} />Private lines are only visible to the two people in them</p>}
         </section>
-      </div>
+        </div>
+      )}
 
       {pair && !form && (
         <PairSheet s={pair.s} list={pair.isPrivate ? priv : shared} name={name} isPrivate={pair.isPrivate}

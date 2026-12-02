@@ -539,3 +539,14 @@ details.unpinned[open] summary::before { transform: rotate(90deg); }
 .pair-sum .total { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 600; }
 .person-h { font-size: 13px; font-weight: 600; color: var(--text2); margin: 16px 0 6px; }
 .pair-what .when { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* Expenses: summary strip and tabs */
+.ex-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 6px; margin-top: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.ex-stats span { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }
+.ex-stats b { display: block; margin-top: 4px; font: 500 14px/20px var(--mono); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ex-tabs { margin-top: 16px; }
+.ex-tabs .segmented { width: 100%; }
+.ex-tabs .segmented button { flex: 1; }
+.ex-pane { margin-top: 8px; }
+.ex-month + .ex-month { margin-top: 16px; }
+.exp-title svg { margin-left: 6px; vertical-align: -2px; color: var(--muted); }
