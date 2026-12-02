@@ -297,7 +297,7 @@ export function Expenses() {
           onClose={() => setPair(null)} />
       )}
       {person && !form && !pair && (
-        <PersonSheet id={person} currency={currency} shared={shared} plan={plan} privatePlan={privatePlan} name={name}
+        <PersonSheet id={person} currency={currency} shared={shared} priv={priv} plan={plan} privatePlan={privatePlan} name={name}
           onPair={(s, isPrivate) => setPair({ s, isPrivate })} onOpen={offline ? undefined : (e) => setForm(e)} onClose={() => setPerson(null)} />
       )}
       {form && <ExpenseForm initial={form} onClose={() => setForm(null)} />}
@@ -349,8 +349,8 @@ function PairSheet({ s, list, name, isPrivate, onOpen, onRecord, onClose }: {
 }
 
 /** One person's money in this currency: what they paid, their share, what's been paid back, and who owes whom. */
-function PersonSheet({ id, currency, shared, plan, privatePlan, name, onPair, onOpen, onClose }: {
-  id: string; currency: Currency; shared: Expense[]; plan: Settlement[]; privatePlan: Settlement[]; name: (id: string) => string;
+function PersonSheet({ id, currency, shared, priv, plan, privatePlan, name, onPair, onOpen, onClose }: {
+  id: string; currency: Currency; shared: Expense[]; priv: Expense[]; plan: Settlement[]; privatePlan: Settlement[]; name: (id: string) => string;
   onPair: (s: Settlement, isPrivate: boolean) => void; onOpen?: (e: Expense) => void; onClose: () => void;
 }) {
   const list = shared.filter((e) => e.currency === currency);
@@ -361,7 +361,14 @@ function PersonSheet({ id, currency, shared, plan, privatePlan, name, onPair, on
   const sent = list.filter((e) => e.kind === 'repayment' && e.paid_by === id);
   const got = list.filter((e) => e.kind === 'repayment' && e.shares[0]?.traveller_id === id);
   const lines = [...plan.map((s) => ({ s, p: false })), ...privatePlan.map((s) => ({ s, p: true }))].filter(({ s }) => s.from === id || s.to === id);
-  const items = exp.filter((e) => shareOf(e) > 0 || e.paid_by === id).sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1));
+  // Private expenses this device can see (the database only sends the ones you're part of): shown in the
+  // lists with a lock, but left out of the totals above so the group figures match on everyone's phone.
+  const mineToo = priv.filter((e) => e.currency === currency);
+  const allExp = [...exp, ...mineToo.filter((e) => e.kind === 'expense')];
+  const allSent = [...sent, ...mineToo.filter((e) => e.kind === 'repayment' && e.paid_by === id)];
+  const allGot = [...got, ...mineToo.filter((e) => e.kind === 'repayment' && e.shares[0]?.traveller_id === id)];
+  const items = allExp.filter((e) => shareOf(e) > 0 || e.paid_by === id).sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1));
+  const lock = (e: Expense) => e.is_private && <Icon name="lock" size={14} />;
   return (
     <Sheet title={name(id)} onClose={onClose}>
       <div className="pair-sum person">
@@ -375,7 +382,7 @@ function PersonSheet({ id, currency, shared, plan, privatePlan, name, onPair, on
         <div className="pair-list">
           {lines.map(({ s, p }, i) => (
             <div key={i} className="pair-row" role="button" tabIndex={0} onClick={() => onPair(s, p)}>
-              <span className="pair-what">{p && <Icon name="lock" size={14} />}{s.from === id ? `Pays ${name(s.to)}` : `Gets from ${name(s.from)}`}</span>
+              <span className="pair-what"><span>{s.from === id ? `Pays ${name(s.to)}` : `Gets from ${name(s.from)}`}{p && <Icon name="lock" size={14} />}</span></span>
               <span className={`amt ${s.to === id ? 'pos' : ''}`}>{formatMoney(s.amount, currency, true)}<Icon name="right" size={14} /></span>
             </div>
           ))}
@@ -385,25 +392,27 @@ function PersonSheet({ id, currency, shared, plan, privatePlan, name, onPair, on
       <div className="pair-list">
         {items.length === 0 ? <p className="muted small">None yet</p> : items.map((e) => (
           <div key={e.id} className="pair-row" role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen ? () => onOpen(e) : undefined}>
-            <span className="pair-what">{e.description || 'Expense'}<span className="when">{fmtDay(e.spent_on)}{e.paid_by === id ? ` · paid ${formatMoney(e.amount, currency)}` : ` · paid by ${name(e.paid_by)}`}</span></span>
+            <span className="pair-what"><span>{e.description || 'Expense'}{lock(e)}</span><span className="when">{fmtDay(e.spent_on)}{e.paid_by === id ? ` · paid ${formatMoney(e.amount, currency)}` : ` · paid by ${name(e.paid_by)}`}</span></span>
             <span className="amt">{formatMoney(shareOf(e), currency)}</span>
           </div>
         ))}
       </div>
-      {(sent.length > 0 || got.length > 0) && (
+      {(allSent.length > 0 || allGot.length > 0) && (
         <>
           <h3 className="person-h">Repayments</h3>
           <div className="pair-list">
-            {[...sent, ...got].sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1)).map((e) => (
+            {[...allSent, ...allGot].sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1)).map((e) => (
               <div key={e.id} className="pair-row" role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen ? () => onOpen(e) : undefined}>
-                <span className="pair-what">{e.paid_by === id ? `Paid ${name(e.shares[0]?.traveller_id ?? '')}` : `Received from ${name(e.paid_by)}`}<span className="when">{fmtDay(e.spent_on)}</span></span>
+                <span className="pair-what"><span>{e.paid_by === id ? `Paid ${name(e.shares[0]?.traveller_id ?? '')}` : `Received from ${name(e.paid_by)}`}{lock(e)}</span><span className="when">{fmtDay(e.spent_on)}</span></span>
                 <span className={`amt ${e.paid_by === id ? '' : 'pos'}`}>{formatMoney(e.amount, currency)}</span>
               </div>
             ))}
           </div>
         </>
       )}
-      <p className="muted small">Shared expenses only. Private ones stay between the people in them.</p>
+      <p className="muted small">{mineToo.some((e) => (e.kind === 'expense' ? shareOf(e) > 0 || e.paid_by === id : e.paid_by === id || e.shares[0]?.traveller_id === id))
+        ? 'Totals at the top are shared expenses only. Private ones (with a lock) are listed here only for the people in them.'
+        : 'Shared expenses only. Private ones stay between the people in them.'}</p>
     </Sheet>
   );
 }
