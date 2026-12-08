@@ -554,3 +554,15 @@ details.unpinned[open] summary::before { transform: rotate(90deg); }
 .section-head:has(> .link-btn) { justify-content: flex-start; }
 .section-head:has(> .link-btn) .section-meta { margin-left: auto; }
 .section-head > .link-btn { padding: 0; }
+/* Places with several locations (migration 015) */
+.locations { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.locations-head { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+.location-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 8px 0; }
+.location-row + .location-row { border-top: 1px solid var(--line); }
+.location-name { font-weight: 500; }
+.location-sub { grid-column: 1; font-size: 13px; color: var(--muted); }
+.location-row .map-links { grid-column: 2; grid-row: 1 / span 2; }
+.branch-field { display: grid; gap: 8px; margin-top: 8px; }
+.branch-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: 8px; align-items: center; }
+.branch-row .branch-pin { grid-column: 1 / -1; margin-top: -4px; }
+.branch-field > .link-btn { justify-self: start; gap: 4px; }

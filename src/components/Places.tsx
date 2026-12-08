@@ -3,7 +3,7 @@ import { decodeEntities } from '../../api/_inbox-extract.js';
 import { fmtDay, fmtRange } from '../lib/dates';
 import { fmtPhone, makeThumb, shrinkImage, validPhone, waDigits } from '../lib/images';
 import { extractUrl, isGoogleMapsUrl, parseMapsUrl, resolveShortLink, safeHttpUrl } from '../lib/maps';
-import { CATEGORY_META, placeGroup, placeMeta, type InboxFile, type InboxItem, type Item, type Place, type PlaceCategory, type PlacePhoto } from '../lib/types';
+import { CATEGORY_META, placeGroup, placeMeta, type InboxFile, type InboxItem, type Item, type Place, type PlaceBranch, type PlaceCategory, type PlacePhoto } from '../lib/types';
 import { Empty, Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 import type { Pin } from './PlacesMap';
 import { MapLinks } from './ItemCard';
@@ -16,6 +16,12 @@ const QUICK_EMOJI = ['🎾', '🧘', '🏄', '🛍️', '🍹', '🎵', '📸', 
 const PlacesMap = lazy(() => import('./PlacesMap'));
 const VIEW_KEY = 'triphq-places-view';
 const hasPin = (x: { lat: number | null; lng: number | null }) => x.lat != null && x.lng != null;
+/** Extra locations (migration 015), if any. */
+const branchesOf = (p: Place): PlaceBranch[] => (Array.isArray(p.branches) ? p.branches : []);
+/** On the map at all: the main pin or any of its other locations. */
+const onMap = (p: Place) => hasPin(p) || branchesOf(p).some(hasPin);
+/** Map pins for other locations are "<place id>~<n>", so tapping one selects the same place. */
+const placeIdOf = (pinId: string | null) => (pinId ? pinId.split('~')[0] : null);
 function savedView(): 'list' | 'map' {
   try { return localStorage.getItem(VIEW_KEY) === 'map' ? 'map' : 'list'; } catch { return 'list'; }
 }
@@ -186,7 +192,9 @@ export function Places() {
               <PlaceThumb place={p} photo={thumbs.get(p.id)} />
               <div className="place-main">
                 <div className="item-title">{p.name}</div>
-                {p.address && <div className="item-sub">{p.address}</div>}
+                {(p.address || branchesOf(p).length > 0) && (
+                  <div className="item-sub">{branchesOf(p).length > 0 ? `${branchesOf(p).length + 1} locations · ${[shortArea(p.address) || 'Main', ...branchesOf(p).map((b) => b.label)].join(', ')}` : p.address}</div>
+                )}
                 {p.notes && <div className="item-notes">{p.notes}</div>}
                 {p.helper_added && <div className="helper-meta">Added by Claude</div>}
                 <div className="item-foot" onClick={(e) => e.stopPropagation()}>
@@ -224,10 +232,15 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
   const { toast } = useTrip();
   const pins = useMemo<Pin[]>(() => [
     ...places.filter(hasPin).map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name })),
+    ...places.flatMap((p) => branchesOf(p).map((b, n) => ({ b, n })).filter(({ b }) => hasPin(b))
+      .map(({ b, n }) => ({ id: `${p.id}~${n}`, lat: b.lat!, lng: b.lng!, emoji: placeMeta(p).emoji, label: `${p.name} · ${b.label}` }))),
     ...stays.map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: CATEGORY_META.stay.emoji, label: i.title })),
   ], [places, stays]);
-  const unpinned = places.filter((p) => !hasPin(p));
-  const place = places.find((p) => p.id === selected);
+  const unpinned = places.filter((p) => !onMap(p));
+  const place = places.find((p) => p.id === placeIdOf(selected));
+  // Which location's pin was tapped: a branch label, or the main area when the place has other locations.
+  const branch = selected?.includes('~') ? branchesOf(place ?? ({} as Place))[Number(selected.split('~')[1])] : undefined;
+  const where = branch ? branch.label : place && branchesOf(place).length ? shortArea(place.address) || 'Main' : shortArea(place?.address);
   const stay = stays.find((i) => `stay:${i.id}` === selected);
   return (
     <>
@@ -242,7 +255,7 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
             <PlaceThumb place={place} photo={thumbs.get(place.id)} large />
             <div className="map-banner-main">
               <div className="map-banner-title">{place.name}</div>
-              <div className="map-banner-sub">{[placeMeta(place).label, shortArea(place.address)].filter(Boolean).join(' · ')}</div>
+              <div className="map-banner-sub">{[placeMeta(place).label, where, branchesOf(place).length ? `${branchesOf(place).length + 1} locations` : ''].filter(Boolean).join(' · ')}</div>
               {place.notes && <div className="map-banner-note">{place.notes.split('\n')[0]}</div>}
             </div>
             <span className="map-banner-go" aria-hidden="true"><Icon name="right" size={18} /></span>
@@ -382,6 +395,18 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
           <a className="post-link" href={safeHttpUrl(place.source_url)!} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Post</a>
         )}
       </div>
+      {branchesOf(place).length > 0 && (
+        <div className="locations">
+          <p className="locations-head">{branchesOf(place).length + 1} locations</p>
+          {[{ label: shortArea(place.address) || 'Main', lat: place.lat, lng: place.lng, maps_url: place.maps_url, address: place.address }, ...branchesOf(place)].map((b, n) => (
+            <div key={n} className="location-row">
+              <span className="location-name">{b.label}</span>
+              {b.address && <span className="location-sub">{b.address}</span>}
+              <MapLinks p={{ ...b, name: `${place.name} ${b.label}` }} />
+            </div>
+          ))}
+        </div>
+      )}
       {!hasPin(place) && onPin && <p className="field-hint">Not on the map yet · <button className="link-btn" onClick={onPin}>Add pin</button></p>}
       {place.notes && <div className="detail-notes">{place.notes}</div>}
       {place.helper_added && <div className="helper-meta">Added by Claude</div>}
@@ -577,6 +602,11 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
     maps_url: initial.maps_url ?? '', notes: initial.notes ?? '', phone: initial.phone ? fmtPhone(initial.phone) : '',
     website: initial.website ?? '', custom_emoji: initial.custom_emoji ?? '', custom_label: initial.custom_label ?? '',
   });
+  // Other locations (migration 015). `orig` is the link it was saved with, so an unchanged link keeps its pin.
+  const branchesOn = backend.mode === 'demo' || data.places.some((p) => p.branches !== undefined) || initial.branches !== undefined;
+  const [rows, setRows] = useState(() => (initial.branches ?? []).map((b) => ({ ...b, maps_url: b.maps_url ?? '', address: b.address ?? '', orig: b.maps_url ?? '' })));
+  const setRow = (n: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, i) => (i === n ? { ...r, ...patch } : r)));
+  const usedRows = rows.filter((r) => r.label.trim() || r.maps_url.trim());
   const phoneOk = !f.phone.trim() || validPhone(f.phone);
   // Websites, Spa and custom categories need migration 010; hidden until it has run.
   const extras = Boolean(data.placeExtras);
@@ -590,6 +620,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
     !websiteOk && 'Check the website, e.g. bendbali.com',
     isCustom && !validEmoji(f.custom_emoji) && 'Pick an emoji for the category',
     isCustom && !f.custom_label.trim() && 'Give the category a name',
+    usedRows.some((r) => !r.label.trim()) && 'Name each other location, e.g. Seseh',
   ].filter(Boolean) as string[];
   // Custom categories already used in this trip, so they can be picked again with one tap.
   const customs = useMemo(() => {
@@ -610,6 +641,19 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       const full = await resolveShortLink(f.maps_url.trim());
       if (full) parsed = { ...(parseMapsUrl(full) ?? parsed), isShortLink: false };
     }
+    // Each other location: a new or changed link with coordinates sets its pin; otherwise its pin is kept.
+    const branches: PlaceBranch[] = [];
+    for (const r of usedRows) {
+      const url = extractUrl(r.maps_url) ?? r.maps_url.trim();
+      let pin = url && url !== r.orig ? parseMapsUrl(url) : null;
+      if (pin?.isShortLink && backend.mode === 'cloud') {
+        const full = await resolveShortLink(url);
+        if (full) pin = { ...(parseMapsUrl(full) ?? pin), isShortLink: false };
+      }
+      const moved = pin?.lat != null && pin.lng != null;
+      branches.push({ label: r.label.trim().slice(0, 60), lat: moved ? pin!.lat : r.lat ?? null, lng: moved ? pin!.lng : r.lng ?? null,
+        maps_url: safeHttpUrl(url) ?? null, address: r.address.trim() || null });
+    }
     const row = {
       ...(initial.id ? { id: initial.id } : {}), trip_id: data.trip.id, name: f.name.trim(), category: f.category,
       address: f.address.trim() || null, maps_url: f.maps_url.trim() || null, notes: f.notes.trim() || null,
@@ -621,6 +665,8 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       ...(f.phone.trim() || initial.phone ? { phone: f.phone.trim() || null } : {}),
       // Same for the migration 010 fields.
       ...(website || initial.website ? { website } : {}),
+      // Migration 015: only sent when there are locations, or to clear them.
+      ...(branchesOn && (branches.length || initial.branches?.length) ? { branches } : {}),
       ...(isCustom || initial.custom_emoji ? { custom_emoji: isCustom ? f.custom_emoji.trim() : null, custom_label: isCustom ? f.custom_label.trim() : null } : {}),
     };
     const ok = await act(async () => {
@@ -680,6 +726,25 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       <Field label="Area or address (optional)"><input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="e.g. Canggu" /></Field>
       <Field label="Google Maps link (optional)"><input value={f.maps_url} onChange={(e) => setF({ ...f, maps_url: e.target.value })} inputMode="url" /></Field>
       {initial.lat != null && <p className="field-hint">Pin found: {initial.lat?.toFixed(5)}, {initial.lng?.toFixed(5)}</p>}
+      {branchesOn && (
+        <div className="field branch-field">
+          <span className="field-label">Other locations (optional)</span>
+          {rows.map((r, n) => (
+            <div key={n} className="branch-row">
+              <input value={r.label} maxLength={60} onChange={(e) => setRow(n, { label: e.target.value })} placeholder="Area, e.g. Seseh" aria-label={`Location ${n + 2} name`} />
+              <input value={r.maps_url} onChange={(e) => setRow(n, { maps_url: e.target.value })} inputMode="url" placeholder="Google Maps link" aria-label={`Location ${n + 2} Google Maps link`} />
+              <button type="button" className="icon-btn sm" aria-label={`Remove location ${n + 2}`} onClick={() => setRows(rows.filter((_, i) => i !== n))}><Icon name="x" size={16} /></button>
+              {r.lat != null && r.maps_url === r.orig && <span className="field-hint branch-pin">Pinned</span>}
+            </div>
+          ))}
+          {rows.length < 12 && (
+            <button type="button" className="link-btn" onClick={() => setRows([...rows, { label: '', maps_url: '', address: '', lat: null, lng: null, orig: '' }])}>
+              <Icon name="plus" size={14} />{rows.length ? 'Add another location' : 'Add another location of this place'}
+            </button>
+          )}
+          <span className="field-hint">For a place with several spots. It stays one place in the list, with a pin for each spot on the map.</span>
+        </div>
+      )}
       {hasPhone && (
         <Field label="Phone or WhatsApp (optional)" hint={phoneOk ? undefined : 'Numbers only, e.g. +62 821 3573 2415'}>
           <input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" placeholder="+62 …" />

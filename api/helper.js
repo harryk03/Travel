@@ -12,6 +12,7 @@
 //   POST /api/helper {action:"fill", place, address?, maps_url?, lat?, lng?, phone?, website?, notes?}
 //        fills only EMPTY fields on any place in the trip, including ones people added (migration 011)
 //   POST /api/helper {action:"photo", place, mime, data, thumb, source}   cover photo for a place with none (012)
+//   POST /api/helper {action:"branches", place, branches:[{label, lat, lng, maps_url, address}]}   extra locations (015)
 //   GET  /api/helper?photos=1  ·  POST {action:"unphoto", photo}   list photos / remove one the helper added (013)
 
 const MAX_BODY = 16_384;
@@ -126,7 +127,19 @@ export default async function handler(req, res) {
         p_phone: a.p_phone, p_website: a.p_website ?? null, p_notes: a.p_notes,
       });
     }
-    return send(res, 400, { error: 'action must be add, update, flag or fill' });
+    if (b.action === 'branches') {
+      // Migration 015: extra locations for one place, e.g. a café with three spots. Replaces the list.
+      if (!UUID.test(String(b.place || ''))) return send(res, 400, { error: 'place must be a place id' });
+      if (!Array.isArray(b.branches) || b.branches.length > 12) return send(res, 400, { error: 'branches must be a list of up to 12' });
+      const list = b.branches.map((x) => ({
+        label: str(x?.label, 60), lat: num(x?.lat), lng: num(x?.lng),
+        maps_url: str(x?.maps_url, 2048), address: str(x?.address, 300),
+      }));
+      if (list.some((x) => !x.label)) return send(res, 400, { error: 'every location needs a label' });
+      if (list.some((x) => x.maps_url && !/^https?:\/\//i.test(x.maps_url))) return send(res, 400, { error: 'maps_url must be an http(s) link' });
+      return await rpc('helper_set_branches', { p_place: b.place, p_branches: list });
+    }
+    return send(res, 400, { error: 'action must be add, update, flag, fill or branches' });
   } catch (e) {
     const timeout = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
     return send(res, timeout ? 504 : 400, { error: timeout ? 'Trip HQ did not answer in time' : String(e.message || e).slice(0, 200) });

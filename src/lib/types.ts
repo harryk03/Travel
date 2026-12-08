@@ -53,6 +53,18 @@ export interface Place {
   website?: string | null;
   custom_emoji?: string | null;
   custom_label?: string | null;
+  /** Migration 015: extra locations of the same place (e.g. a café with three spots). The address and pin above
+   *  stay the main one. Undefined until the migration has run. */
+  branches?: PlaceBranch[];
+}
+
+/** One more location of a place: its own pin on the map, same place everywhere else. */
+export interface PlaceBranch {
+  label: string;
+  lat: number | null;
+  lng: number | null;
+  maps_url?: string | null;
+  address?: string | null;
 }
 
 export interface Item {
