@@ -46,7 +46,8 @@ export function ItemForm({ initial, onClose }: { initial: Partial<Item>; onClose
       end_day: f.kind === 'stay' ? n(f.end_day) : null,
       start_time: n(f.start_time), end_time: n(f.end_time), status: f.status,
       location_name: n(f.location_name) ?? parsed?.name ?? null, address: n(f.address), maps_url: n(f.maps_url),
-      lat: parsed ? parsed.lat : initial.lat ?? null, lng: parsed ? parsed.lng : initial.lng ?? null,
+      // A new link with coordinates moves the pin; one without (a search or place-ID link) keeps the old pin.
+      lat: parsed?.lat != null ? parsed.lat : initial.lat ?? null, lng: parsed?.lat != null ? parsed.lng : initial.lng ?? null,
       place_id: initial.place_id ?? null,
       notes: n(f.notes), private_notes: n(f.private_notes), booking_ref: n(f.booking_ref), position,
       // Only send when used, so saving still works on a database without the column yet.

@@ -613,7 +613,8 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
     const row = {
       ...(initial.id ? { id: initial.id } : {}), trip_id: data.trip.id, name: f.name.trim(), category: f.category,
       address: f.address.trim() || null, maps_url: f.maps_url.trim() || null, notes: f.notes.trim() || null,
-      lat: parsed ? parsed.lat : initial.lat ?? null, lng: parsed ? parsed.lng : initial.lng ?? null,
+      // A new link with coordinates moves the pin; one without (a search or place-ID link) keeps the old pin.
+      lat: parsed?.lat != null ? parsed.lat : initial.lat ?? null, lng: parsed?.lat != null ? parsed.lng : initial.lng ?? null,
       // Only sent when used, so saving still works before migration 007 has run.
       ...(initial.source_url ? { source_url: safeHttpUrl(initial.source_url) } : {}),
       // Same for phone (migration 008): only sent when there is one, or to clear one.
