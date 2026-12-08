@@ -182,7 +182,8 @@ function TripScreen({ tripId, user, onSwitch, onSignOut }: { tripId: string; use
                 <OverviewBody items={itemsInRange(data.items, mine.start, mine.end)} start={mine.start} end={mine.end}
                   name={trip.name} subtitle={[trip.destination, mine.custom ? `your dates ${fmtRange(mine.start, mine.end)}` : `${data.travellers.length} ${data.travellers.length === 1 ? 'traveller' : 'travellers'}`].filter(Boolean).join(' · ')}
                   onOpen={offline ? undefined : (i) => setEditing(i)}
-                  onToggleStatus={offline ? undefined : (i) => void ctx.act(() => backend.save('items', { ...i, status: i.status === 'confirmed' ? 'tentative' : 'confirmed' }))} />
+                  onToggleStatus={offline ? undefined : (i) => void ctx.act(() => backend.save('items', { ...i, status: i.status === 'confirmed' ? 'tentative' : 'confirmed' }))}
+                  onReorder={offline ? undefined : (changed) => void ctx.act(() => backend.saveMany('items', changed.map((x) => ({ ...x }))))} />
               </div>
             )}
             {tab === 'itinerary' && <Itinerary />}

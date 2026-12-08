@@ -1,7 +1,8 @@
 import { addDays, fmtDay, todayISO, tripPhase } from '../lib/dates';
-import { currentAndUpcomingStays, lastNight, sortItems } from '../lib/itinerary';
+import { useState } from 'react';
+import { currentAndUpcomingStays, lastNight, sortItems, swapWithNeighbour } from '../lib/itinerary';
 import type { Item, SharedItem } from '../lib/types';
-import { Empty, StatusPill } from '../ui';
+import { Empty, Icon, StatusPill } from '../ui';
 import { BookingLinks, ItemCard, MapLinks } from './ItemCard';
 
 const short = (s: string) => fmtDay(s, { day: 'numeric', month: 'short' });
@@ -22,11 +23,29 @@ interface Props<T extends Item | SharedItem> {
   subtitle?: string;
   onOpen?: (i: T) => void;
   onToggleStatus?: (i: T) => void;
+  /** Save plans whose positions changed (members only). Turns on the Reorder button. */
+  onReorder?: (changed: T[]) => void;
 }
 
 /** Shared between the member Overview tab and the public share page. */
-export function OverviewBody<T extends Item | SharedItem>({ items, start, end, name, subtitle, onOpen, onToggleStatus }: Props<T>) {
+export function OverviewBody<T extends Item | SharedItem>({ items, start, end, name, subtitle, onOpen, onToggleStatus, onReorder }: Props<T>) {
   const today = todayISO();
+  const [reordering, setReordering] = useState(false);
+  // Up / down within the plan's own day (same rule as the Itinerary tab).
+  const arrows = (i: T) => {
+    if (!reordering || !onReorder) return undefined;
+    const day = sortItems(items.filter((x) => x.day === i.day));
+    if (day.length < 2) return undefined; // alone on its day: nothing to swap with
+    const idx = day.findIndex((x) => x.id === i.id);
+    const go = (dir: -1 | 1) => { const pair = swapWithNeighbour(items, i, dir); if (pair) onReorder(pair); };
+    return (
+      <span className="reorder" onClick={(e) => e.stopPropagation()}>
+        <button className="icon-btn sm" aria-label="Move up" disabled={idx <= 0} onClick={() => go(-1)}><Icon name="up" size={16} /></button>
+        <button className="icon-btn sm" aria-label="Move down" disabled={idx === day.length - 1} onClick={() => go(1)}><Icon name="down" size={16} /></button>
+      </span>
+    );
+  };
+  const reorderBtn = onReorder && <button className="link-btn" onClick={() => setReordering(!reordering)}>{reordering ? 'Done' : 'Reorder'}</button>;
   const { current, upcoming } = currentAndUpcomingStays(items, today);
   const sorted = sortItems(items.filter((i) => i.kind !== 'stay' || i.day >= today));
   const todays = sorted.filter((i) => i.day === today);
@@ -71,20 +90,20 @@ export function OverviewBody<T extends Item | SharedItem>({ items, start, end, n
       <div className="ov-grid">
         <div>
           <section className="section">
-            <div className="section-head"><h2 className="section-title">Today</h2><span className="section-meta">{fmtDay(today)}</span></div>
+            <div className="section-head"><h2 className="section-title">Today</h2><span className="section-meta">{fmtDay(today)}</span>{todays.length > 1 && reorderBtn}</div>
             {todays.length === 0 ? (
               <p className="muted">{beforeTrip ? 'The trip hasn’t started yet' : 'Nothing planned today'}</p>
             ) : (
               <div className="plans">
-                {todays.map((i, n) => <ItemCard key={i.id} item={i} next={n === 0} onOpen={onOpen && (() => onOpen(i))} onToggleStatus={onToggleStatus && (() => onToggleStatus(i))} />)}
+                {todays.map((i, n) => <ItemCard key={i.id} item={i} next={n === 0} actions={arrows(i)} onOpen={onOpen && (() => onOpen(i))} onToggleStatus={onToggleStatus && (() => onToggleStatus(i))} />)}
               </div>
             )}
           </section>
           <section className="section">
-            <div className="section-head"><h2 className="section-title">Coming up</h2>{next.length > 0 && <span className="section-meta">Next {next.length}</span>}</div>
+            <div className="section-head"><h2 className="section-title">Coming up</h2>{next.length > 0 && <span className="section-meta">Next {next.length}</span>}{next.length > 1 && reorderBtn}</div>
             {next.length === 0 ? <Empty title="Nothing else planned yet" /> : (
               <div className="plans">
-                {next.map((i) => <ItemCard key={i.id} item={i} showDay compact onOpen={onOpen && (() => onOpen(i))} onToggleStatus={onToggleStatus && (() => onToggleStatus(i))} />)}
+                {next.map((i) => <ItemCard key={i.id} item={i} showDay compact actions={arrows(i)} onOpen={onOpen && (() => onOpen(i))} onToggleStatus={onToggleStatus && (() => onToggleStatus(i))} />)}
               </div>
             )}
           </section>

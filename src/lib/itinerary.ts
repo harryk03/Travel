@@ -7,6 +7,19 @@ export function sortItems<T extends AnyItem>(items: T[]): T[] {
   return [...items].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.position - b.position));
 }
 
+/**
+ * Move a plan one step up (-1) or down (1) among the plans on its own day. Returns the two plans with their new
+ * positions to save, or null at either end. Ties are broken so the order always changes.
+ */
+export function swapWithNeighbour<T extends AnyItem>(all: T[], item: T, dir: -1 | 1): [T, T] | null {
+  const day = sortItems(all.filter((i) => i.day === item.day));
+  const idx = day.findIndex((i) => i.id === item.id);
+  const other = day[idx + dir];
+  if (idx < 0 || !other) return null;
+  const a = other.position === item.position ? item.position + dir : other.position;
+  return [{ ...item, position: a }, { ...other, position: item.position }];
+}
+
 /** Last night of a stay (check-out day minus one, or the check-in day if no check-out set). */
 export function lastNight(s: AnyItem): string {
   return s.end_day && s.end_day > s.day ? addDays(s.end_day, -1) : s.day;

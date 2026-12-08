@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { tripPhase } from './dates';
-import { currentAndUpcomingStays, itemsInRange, newPosition, personalRange, toShared } from './itinerary';
+import { currentAndUpcomingStays, itemsInRange, newPosition, personalRange, swapWithNeighbour, toShared } from './itinerary';
 import { directionsUrl, openInMapsUrl, parseMapsUrl, safeHttpUrl } from './maps';
 import { balances, equalShares, settleUp, sharesTotal } from './money';
 import { sampleTrip } from './sample';
-import type { Expense, Traveller, TripData } from './types';
+import type { Expense, Item, Traveller, TripData } from './types';
 
 describe('parseMapsUrl', () => {
   it('reads name and precise pin from a full place link', () => {
@@ -123,6 +123,17 @@ describe('itinerary', () => {
     expect(newPosition(day, '10:00')).toBe(1.5);
     expect(newPosition(day, '07:00')).toBe(0);
     expect(newPosition(day, null)).toBe(3);
+  });
+  it('moves a plan within its own day only', () => {
+    const mk = (id: string, day: string, position: number) => ({ id, day, position }) as never as Item;
+    const all = [mk('villa', '2026-12-23', 1), mk('flight', '2026-12-23', 2), mk('next', '2026-12-24', 0)];
+    const pair = swapWithNeighbour(all, all[1], -1)!;
+    expect(pair.map((x) => [x.id, x.position])).toEqual([['flight', 1], ['villa', 2]]);
+    expect(swapWithNeighbour(all, all[0], -1)).toBeNull();
+    expect(swapWithNeighbour(all, all[1], 1)).toBeNull(); // the next day's plan is not a neighbour
+    const tied = [mk('a', 'd', 1), mk('b', 'd', 1)];
+    const [a, b] = swapWithNeighbour(tied, tied[0], 1)!;
+    expect(a.position).not.toBe(b.position);
   });
   it('trip phase', () => {
     expect(tripPhase('2026-12-10', '2026-12-20', '2026-12-01')).toEqual({ phase: 'before', days: 9 });

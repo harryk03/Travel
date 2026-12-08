@@ -551,3 +551,6 @@ details.unpinned[open] summary::before { transform: rotate(90deg); }
 .ex-month + .ex-month { margin-top: 16px; }
 .exp-title svg { margin-left: 6px; vertical-align: -2px; color: var(--muted); }
 .pair-what > span:first-child svg { margin-left: 6px; vertical-align: -2px; color: var(--muted); }
+.section-head:has(> .link-btn) { justify-content: flex-start; }
+.section-head:has(> .link-btn) .section-meta { margin-left: auto; }
+.section-head > .link-btn { padding: 0; }

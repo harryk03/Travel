@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fmtDay, fmtRange, todayISO } from '../lib/dates';
-import { itemsInRange, personalRange, sortItems, staysOn, tripDays } from '../lib/itinerary';
+import { itemsInRange, personalRange, sortItems, staysOn, swapWithNeighbour, tripDays } from '../lib/itinerary';
 import type { Item, SharedItem } from '../lib/types';
 import { Icon, useTrip } from '../ui';
 import { ItemCard } from './ItemCard';
@@ -67,12 +67,8 @@ export function Itinerary() {
   const items = personal ? itemsInRange(data.items, start, end) : data.items;
 
   const move = (dayItems: Item[], idx: number, dir: -1 | 1) => {
-    const other = dayItems[idx + dir];
-    const cur = dayItems[idx];
-    if (!other) return;
-    // Swap positions (break ties so the order always changes).
-    const a = other.position === cur.position ? cur.position + dir : other.position;
-    void act(() => backend.saveMany('items', [{ ...cur, position: a }, { ...other, position: cur.position }]));
+    const pair = swapWithNeighbour(dayItems, dayItems[idx], dir);
+    if (pair) void act(() => backend.saveMany('items', pair.map((x) => ({ ...x }))));
   };
 
   return (
