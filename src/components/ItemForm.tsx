@@ -119,7 +119,7 @@ export function ItemForm({ initial, onClose }: { initial: Partial<Item>; onClose
         <legend>Travelling group only</legend>
         <Field label="Booking reference"><input value={f.booking_ref} onChange={set('booking_ref')} /></Field>
         <Field label="Listing link" hint="The public Airbnb or Booking.com page"><input value={f.listing_url} onChange={set('listing_url')} inputMode="url" placeholder="https://" /></Field>
-        <Field label="Reservation link" hint="Opens for whoever made the booking"><input value={f.booking_url} onChange={set('booking_url')} inputMode="url" placeholder="https://" /></Field>
+        <Field label="Reservation or tickets link" hint="Members only; never on the share link"><input value={f.booking_url} onChange={set('booking_url')} inputMode="url" placeholder="https://" /></Field>
         <Field label="Private notes" hint="Never shown on the share link."><textarea rows={2} value={f.private_notes} onChange={set('private_notes')} /></Field>
       </fieldset>
     </Sheet>

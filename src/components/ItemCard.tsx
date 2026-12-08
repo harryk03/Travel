@@ -39,10 +39,12 @@ export function BookingLinks({ item }: { item: Item | SharedItem }) {
   const booking = safeHttpUrl(full.booking_url);
   if (!listing && !booking) return null;
   const site = (u: string) => (/airbnb\./i.test(u) ? 'Airbnb' : /booking\.com/i.test(u) ? 'Booking.com' : 'Listing');
+  // Ticket sites and PDFs read better as "Tickets" than "Reservation".
+  const isTicket = (u: string) => /megatix|ticket|eventbrite|\.pdf(\?|$)/i.test(u);
   return (
     <span className="map-links" onClick={(e) => e.stopPropagation()}>
       {listing && <a href={listing} target="_blank" rel="noreferrer"><Icon name="external" size={16} />{site(listing)}</a>}
-      {booking && <a href={booking} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Reservation</a>}
+      {booking && <a href={booking} target="_blank" rel="noreferrer"><Icon name="external" size={16} />{isTicket(booking) ? 'Tickets' : 'Reservation'}</a>}
     </span>
   );
 }
