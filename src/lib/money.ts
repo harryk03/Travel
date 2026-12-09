@@ -65,12 +65,22 @@ export interface Settlement {
   to: string;
   amount: number;
   currency: Currency;
+  /** Some of what's between these two people is private (only they can see it). */
+  hasPrivate?: boolean;
+}
+
+/** Expenses and repayments that count between two people (one paid, the other has a share or received it). */
+export function betweenPair(expenses: Expense[], a: string, b: string, currency: Currency): Expense[] {
+  return expenses.filter((e) => e.currency === currency && (
+    (e.paid_by === a && e.shares.some((s) => s.traveller_id === b && s.amount > 0)) ||
+    (e.paid_by === b && e.shares.some((s) => s.traveller_id === a && s.amount > 0))));
 }
 
 /**
  * Who pays whom: everyone pays back the person who paid for each expense, and the only netting is
  * between the same two people (if A owes B and B owes A, just the difference is paid).
  * Repayments count as money the payer gave the recipient, so they reduce what the payer owes.
+ * Shared and private money between the same two people is one line: a payment clears either.
  */
 export function settleUp(expenses: Expense[], currency: Currency): Settlement[] {
   const owed = new Map<string, number>(); // "debtor|creditor" -> amount
@@ -89,8 +99,9 @@ export function settleUp(expenses: Expense[], currency: Currency): Settlement[] 
     seen.add(pair);
     const net = round((owed.get(`${a}|${b}`) ?? 0) - (owed.get(`${b}|${a}`) ?? 0), currency);
     const amount = roundUpOwed(net, currency); // whole dollars / Rp 1,000, rounded up; tiny leftovers count as settled
-    if (amount > 0 && net > eps) out.push({ from: a, to: b, amount, currency });
-    else if (amount > 0 && net < -eps) out.push({ from: b, to: a, amount, currency });
+    const flag = betweenPair(expenses, a, b, currency).some((e) => e.is_private) ? { hasPrivate: true } : {};
+    if (amount > 0 && net > eps) out.push({ from: a, to: b, amount, currency, ...flag });
+    else if (amount > 0 && net < -eps) out.push({ from: b, to: a, amount, currency, ...flag });
   }
   return out;
 }

@@ -100,6 +100,22 @@ describe('who pays who', () => {
     const part: Expense = { ...paid, id: '5', amount: 300, shares: [{ traveller_id: 'harry', amount: 300 }] };
     expect(settleUp([...ex, part], 'AUD').find((p) => p.from === 'abel' && p.to === 'harry')?.amount).toBe(276);
   });
+  it('shared and private money between two people is one line, and any payment clears it', () => {
+    const base = { trip_id: 't', split_type: 'equal' as const, spent_on: '2026-12-01', kind: 'expense' as const, currency: 'AUD' as const, description: '' };
+    const villa: Expense = { ...base, id: 'v', amount: 1535.10, paid_by: 'harry', shares: equalShares(1535.10, 'AUD', ['harry', 'abel', 'adem']) };
+    const flight: Expense = { ...base, id: 'f', amount: 800, paid_by: 'harry', shares: equalShares(800, 'AUD', ['harry', 'adem']), is_private: true };
+    const line = settleUp([villa, flight], 'AUD').find((p) => p.from === 'adem' && p.to === 'harry')!;
+    expect(line.amount).toBe(912); // 511.70 shared + 400 private, rounded up
+    expect(line.hasPrivate).toBe(true);
+    expect(settleUp([villa], 'AUD').find((p) => p.from === 'adem')?.hasPrivate).toBeUndefined();
+    const pay = (id: string, amount: number, is_private: boolean): Expense => ({ ...base, id, kind: 'repayment', split_type: 'custom', amount, paid_by: 'adem', shares: [{ traveller_id: 'harry', amount }], is_private });
+    // A private payment of the whole line clears it, shared part included.
+    expect(settleUp([villa, flight, pay('p1', 912, true)], 'AUD').some((p) => p.from === 'adem' || p.to === 'adem')).toBe(false);
+    // So does a shared one.
+    expect(settleUp([villa, flight, pay('p2', 912, false)], 'AUD').some((p) => p.from === 'adem' || p.to === 'adem')).toBe(false);
+    // A part payment leaves the rest on the same line.
+    expect(settleUp([villa, flight, pay('p3', 500, false)], 'AUD').find((p) => p.from === 'adem' && p.to === 'harry')?.amount).toBe(412);
+  });
 });
 
 describe('itinerary', () => {
