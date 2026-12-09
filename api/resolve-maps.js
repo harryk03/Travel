@@ -10,6 +10,8 @@ function hasCoords(url) {
   return /!3d-?\d+(\.\d+)?!4d-?\d+/.test(url) || /\/@-?\d+(\.\d+)?,-?\d+(\.\d+)?/.test(url)
     || /[?&](q|query|ll)=-?\d+(\.\d+)?(,|%2C)-?\d+(\.\d+)?(&|$)/i.test(url);
 }
+// Off: Google's page answered with the server's own location for some links, not the place's.
+const PAGE_PINS = false;
 const ok = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
 
 /** The place's pin, read from its Google Maps page: the preview image centre, else the page's initial view. */
@@ -49,7 +51,7 @@ export default async function handler(req, res) {
     // Links shared from a phone often expand to "?q=Name, address&ftid=…" with no coordinates. Then read the
     // pin from the Google Maps page itself (same Google-only host rule), so the place still lands on the map.
     let pin = null;
-    if (!hasCoords(url)) pin = await pinFromPage(url).catch(() => null);
+    if (!hasCoords(url) && PAGE_PINS) pin = await pinFromPage(url).catch(() => null);
     res.setHeader('cache-control', 's-maxage=86400');
     return res.status(200).json({ url, ...(pin ?? {}) });
   } catch {
