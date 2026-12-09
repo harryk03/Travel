@@ -589,3 +589,13 @@ details.unpinned[open] summary::before { transform: rotate(90deg); }
 .ess-file { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .ess-file .link-btn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 @media (prefers-reduced-motion: reduce) { .ess-chev { transition: none; } }
+/* Villas on the map: main markers */
+.pin.key { width: 40px; height: 40px; }
+.pin.key .pin-dot { width: 40px; height: 40px; border-radius: 20px; font-size: 20px; background: var(--accent); border: 2px solid var(--card); box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0, 0, 0, .3); }
+.pin.key.on .pin-dot { transform: scale(1.12); border: 2px solid var(--card); }
+.pin.key .pin-label { display: block; left: 46px; max-width: 200px; padding: 2px 8px; border-radius: 6px; background: var(--card); box-shadow: 0 1px 4px rgba(0, 0, 0, .2); font-size: 12px; }
+.unpinned-stays { margin: 8px 0 0; }
+.unpinned-stays .link-btn { padding: 0; }
+/* Home: Map link under each stay */
+.stay-map { grid-column: 1 / -1; }
+.stay-map:empty { display: none; }

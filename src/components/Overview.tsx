@@ -126,6 +126,7 @@ export function OverviewBody<T extends Item | SharedItem>({ items, start, end, n
                     <span className="stay-title">{s.title}</span>
                     <StatusPill status={s.status} />
                     <span className="stay-sub">{s.location_name || 'Location not set'}</span>
+                    <span className="stay-map"><MapLinks p={s} /></span>
                   </div>
                 );
               })}

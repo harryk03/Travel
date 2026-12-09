@@ -13,6 +13,8 @@ export interface Pin {
   lng: number;
   emoji: string;
   label: string;
+  /** A main marker (our villas): bigger, always labelled, drawn on top. */
+  key?: boolean;
 }
 
 const ML = maplibregl;
@@ -32,7 +34,7 @@ const styleUrl = (dark: boolean) => `https://tiles.openfreemap.org/styles/${dark
 function pinElement(p: Pin, on: boolean, onClick: () => void): HTMLElement {
   const el = document.createElement('button');
   el.type = 'button';
-  el.className = on ? 'pin on' : 'pin';
+  el.className = ['pin', on && 'on', p.key && 'key'].filter(Boolean).join(' ');
   el.setAttribute('aria-label', p.label);
   const dot = document.createElement('span');
   dot.className = 'pin-dot';
@@ -93,7 +95,8 @@ export default function PlacesMap({ pins, selected, onSelect, onLocateError }: {
     markers.current = pins.map((p) => {
       const on = p.id === selected;
       const el = pinElement(p, on, () => select.current(p.id));
-      if (on) el.style.zIndex = '2';
+      if (p.key) el.style.zIndex = on ? '4' : '3';
+      else if (on) el.style.zIndex = '2';
       return new ML.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(m);
     });
     const key = pins.map((p) => p.id).sort().join(',');

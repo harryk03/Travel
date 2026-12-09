@@ -20,6 +20,14 @@ const hasPin = (x: { lat: number | null; lng: number | null }) => x.lat != null 
 const branchesOf = (p: Place): PlaceBranch[] => (Array.isArray(p.branches) ? p.branches : []);
 /** On the map at all: the main pin or any of its other locations. */
 const onMap = (p: Place) => hasPin(p) || branchesOf(p).some(hasPin);
+/** "8–13 Dec" or "30 Dec – 2 Jan": short dates for a villa's map label. */
+function stayDates(i: Item): string {
+  const d = (x: string, o: Intl.DateTimeFormatOptions) => fmtDay(x, o);
+  if (!i.end_day) return d(i.day, { day: 'numeric', month: 'short' });
+  return i.day.slice(5, 7) === i.end_day.slice(5, 7)
+    ? `${d(i.day, { day: 'numeric' })}–${d(i.end_day, { day: 'numeric', month: 'short' })}`
+    : `${d(i.day, { day: 'numeric', month: 'short' })} – ${d(i.end_day, { day: 'numeric', month: 'short' })}`;
+}
 /** Map pins for other locations are "<place id>~<n>", so tapping one selects the same place. */
 const placeIdOf = (pinId: string | null) => (pinId ? pinId.split('~')[0] : null);
 function savedView(): 'list' | 'map' {
@@ -178,7 +186,7 @@ export function Places() {
       </div>
 
       {view === 'map' ? (
-        <MapView places={shown} stays={filter === 'all' || filter === 'stay' ? data.items.filter((i) => i.kind === 'stay' && hasPin(i)) : []}
+        <MapView places={shown} stays={data.items.filter((i) => i.kind === 'stay')}
           selected={selected} onSelect={setSelected} onOpen={(p) => setDetailId(p.id)} onPin={offline ? undefined : setPinFor} thumbs={thumbs} />
       ) : shown.length === 0 ? (
         <Empty emoji="📍" title="No places saved yet">
@@ -234,9 +242,13 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
     ...places.filter(hasPin).map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name })),
     ...places.flatMap((p) => branchesOf(p).map((b, n) => ({ b, n })).filter(({ b }) => hasPin(b))
       .map(({ b, n }) => ({ id: `${p.id}~${n}`, lat: b.lat!, lng: b.lng!, emoji: placeMeta(p).emoji, label: `${p.name} · ${b.label}` }))),
-    ...stays.map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: CATEGORY_META.stay.emoji, label: i.title })),
+    // Our villas: main markers, always shown whatever the filter, labelled with their dates.
+    ...stays.filter(hasPin).map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: CATEGORY_META.stay.emoji, key: true,
+      label: `${i.location_name ? (i.location_name.split(',').pop() || i.location_name).trim() : i.title} · ${stayDates(i)}` })),
   ], [places, stays]);
   const unpinned = places.filter((p) => !onMap(p));
+  const unpinnedStays = stays.filter((i) => !hasPin(i));
+  const { editItem, offline } = useTrip();
   const place = places.find((p) => p.id === placeIdOf(selected));
   // Which location's pin was tapped: a branch label, or the main area when the place has other locations.
   const branch = selected?.includes('~') ? branchesOf(place ?? ({} as Place))[Number(selected.split('~')[1])] : undefined;
@@ -274,6 +286,13 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
           </div>
         )}
       </div>
+      {unpinnedStays.length > 0 && (
+        <p className="field-hint unpinned-stays">
+          {unpinnedStays.length === 1 ? '1 stay isn’t' : `${unpinnedStays.length} stays aren’t`} on the map yet: {unpinnedStays.map((i, n) => (
+            <span key={i.id}>{n > 0 && ', '}{offline ? i.title : <button type="button" className="link-btn" onClick={() => editItem(i)}>{i.title}</button>}</span>
+          ))}. Add the villa’s Google Maps link to pin it.
+        </p>
+      )}
       {unpinned.length > 0 && (
         // Kept small and closed: most places get a pin automatically; this is only for the odd one out.
         <details className="unpinned">
