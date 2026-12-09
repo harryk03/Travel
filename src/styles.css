@@ -566,3 +566,26 @@ details.unpinned[open] summary::before { transform: rotate(90deg); }
 .branch-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: 8px; align-items: center; }
 .branch-row .branch-pin { grid-column: 1 / -1; margin-top: -4px; }
 .branch-field > .link-btn { justify-self: start; gap: 4px; }
+/* Trip essentials (Overview, below the trip pass; also on the share page) */
+.essentials { margin-top: 16px; padding: 4px 16px; }
+.ess-h { margin: 12px 0 4px; font-size: 15px; font-weight: 600; }
+.ess-row + .ess-row { border-top: 1px solid var(--line); }
+.ess-row summary { display: grid; grid-template-columns: 32px minmax(0, 1fr) 20px; align-items: center; gap: 8px; padding: 12px 0; cursor: pointer; list-style: none; }
+.ess-row summary::-webkit-details-marker { display: none; }
+.ess-icon { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 8px; background: var(--chip, var(--line)); color: var(--text2); }
+.ess-main { display: grid; min-width: 0; }
+.ess-title { font-weight: 500; font-size: 15px; line-height: 20px; }
+.ess-sum { font-size: 13px; line-height: 18px; color: var(--muted); }
+.ess-chev { color: var(--muted); transition: transform .15s ease; }
+.ess-row[open] .ess-chev { transform: rotate(180deg); }
+.ess-body { padding: 0 0 14px 40px; font-size: 14px; line-height: 21px; color: var(--text2); }
+.ess-body p { margin: 0 0 8px; }
+.ess-list { margin: 0; padding-left: 18px; }
+.ess-list li + li { margin-top: 6px; }
+.ess-link { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; color: var(--accent); text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+.ess-upload { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); display: grid; gap: 8px; justify-items: start; }
+.ess-private { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.ess-private svg { flex: none; margin-top: 2px; }
+.ess-file { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.ess-file .link-btn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+@media (prefers-reduced-motion: reduce) { .ess-chev { transition: none; } }

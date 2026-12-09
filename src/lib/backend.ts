@@ -1,4 +1,4 @@
-import type { EditableTable, InboxFile, Member, PlacePhoto, SharedTrip, Trip, TripData, User } from './types';
+import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, SharedTrip, Trip, TripData, User } from './types';
 
 export interface NewTrip {
   name: string;
@@ -48,6 +48,12 @@ export interface Backend {
   listPlacePhotos(placeId: string): Promise<PlacePhoto[]>;
   addPlacePhoto(f: { trip_id: string; place_id: string; mime: string; data: string; thumb: string; source_url?: string | null }): Promise<void>;
   removePlacePhoto(id: string): Promise<void>;
+  /** Your own arrival card copies (migration 016): only you can see them. Null until the migration has run. */
+  listArrivalCards(tripId: string): Promise<ArrivalCard[] | null>;
+  /** One card with its file data, to open it. */
+  getArrivalCard(id: string): Promise<ArrivalCard | null>;
+  addArrivalCard(f: { trip_id: string; name: string; mime: string; data: string }): Promise<void>;
+  removeArrivalCard(id: string): Promise<void>;
   /** The preview photo of a web page or post, found by the server (cloud only). */
   findPhoto(url: string): Promise<{ blob: Blob; source: string | null }>;
 

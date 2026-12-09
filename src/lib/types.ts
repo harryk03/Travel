@@ -67,6 +67,15 @@ export interface PlaceBranch {
   address?: string | null;
 }
 
+/** A member's own copy of their arrival card (migration 016). Only they can see it. */
+export interface ArrivalCard {
+  id: string;
+  name: string;
+  mime: string;
+  created_at: string;
+  data?: string;
+}
+
 export interface Item {
   id: string;
   trip_id: string;

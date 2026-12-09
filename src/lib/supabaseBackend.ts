@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient, type User as SbUser } from '@supabase/supabase-js';
 import type { Backend, NewTrip } from './backend';
 import { uuid } from './backend';
-import type { EditableTable, InboxFile, Member, PlacePhoto, SharedTrip, Trip, TripData, User } from './types';
+import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, SharedTrip, Trip, TripData, User } from './types';
 
 function toUser(u: SbUser | null | undefined): User | null {
   if (!u) return null;
@@ -169,6 +169,23 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     },
     async removePlacePhoto(id) {
       check(await sb.from('place_photos').delete().eq('id', id));
+    },
+    async listArrivalCards(tripId) {
+      const { data: auth } = await sb.auth.getSession();
+      const uid = auth.session?.user.id;
+      if (!uid) return null;
+      const res = await sb.from('arrival_cards').select('id,name,mime,created_at').eq('trip_id', tripId).eq('user_id', uid).order('created_at');
+      if (res.error) return null; // table not there yet (migration 016), or offline: the upload stays hidden
+      return res.data as ArrivalCard[];
+    },
+    async getArrivalCard(id) {
+      return (check(await sb.from('arrival_cards').select('id,name,mime,created_at,data').eq('id', id).maybeSingle()) as ArrivalCard | null);
+    },
+    async addArrivalCard(f) {
+      check(await sb.from('arrival_cards').insert(f));
+    },
+    async removeArrivalCard(id) {
+      check(await sb.from('arrival_cards').delete().eq('id', id));
     },
     async findPhoto(url) {
       const { data } = await sb.auth.getSession();

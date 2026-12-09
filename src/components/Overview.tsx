@@ -23,12 +23,14 @@ interface Props<T extends Item | SharedItem> {
   subtitle?: string;
   onOpen?: (i: T) => void;
   onToggleStatus?: (i: T) => void;
+  /** The Trip essentials card, shown right below the trip pass. */
+  essentials?: React.ReactNode;
   /** Save plans whose positions changed (members only). Turns on the Reorder button. */
   onReorder?: (changed: T[]) => void;
 }
 
 /** Shared between the member Overview tab and the public share page. */
-export function OverviewBody<T extends Item | SharedItem>({ items, start, end, name, subtitle, onOpen, onToggleStatus, onReorder }: Props<T>) {
+export function OverviewBody<T extends Item | SharedItem>({ items, start, end, name, subtitle, onOpen, onToggleStatus, onReorder, essentials }: Props<T>) {
   const today = todayISO();
   const [reordering, setReordering] = useState(false);
   // Up / down within the plan's own day (same rule as the Itinerary tab).
@@ -86,6 +88,8 @@ export function OverviewBody<T extends Item | SharedItem>({ items, start, end, n
           ) : <p className="stub-sub">No accommodation for tonight yet</p>}
         </div>
       </section>
+
+      {essentials}
 
       <div className="ov-grid">
         <div>

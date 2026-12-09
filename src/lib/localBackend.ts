@@ -1,7 +1,7 @@
 import type { Backend, NewTrip } from './backend';
 import { uuid } from './backend';
 import { toShared } from './itinerary';
-import type { EditableTable, InboxFile, Member, PlacePhoto, Trip, TripData, User } from './types';
+import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, Trip, TripData, User } from './types';
 
 /**
  * Demo backend: everything lives in this browser's storage. Used for the preview build
@@ -16,6 +16,7 @@ interface DB {
   expenses: TripData['expenses'];
   inbox?: NonNullable<TripData['inbox']>;
   inboxFiles?: Array<InboxFile & { trip_id: string; data: string }>;
+  arrivalCards?: Array<ArrivalCard & { trip_id: string; data: string }>;
   placePhotos?: Array<PlacePhoto & { trip_id: string; data: string }>;
 }
 
@@ -183,6 +184,23 @@ export function createLocalBackend(): Backend {
     async removeInboxFile(fileId) {
       const db = load();
       db.inboxFiles = (db.inboxFiles ?? []).filter((x) => x.id !== fileId);
+      persist(db);
+    },
+    async listArrivalCards(tripId) {
+      return (load().arrivalCards ?? []).filter((x) => x.trip_id === tripId).map(({ id, name, mime, created_at }) => ({ id, name, mime, created_at }));
+    },
+    async getArrivalCard(id) {
+      return structuredClone((load().arrivalCards ?? []).find((x) => x.id === id) ?? null);
+    },
+    async addArrivalCard(card) {
+      const db = load();
+      if ((db.arrivalCards ?? []).filter((x) => x.trip_id === card.trip_id).length >= 4) throw new Error('Up to 4 files.');
+      db.arrivalCards = [...(db.arrivalCards ?? []), { id: uuid(), created_at: new Date().toISOString(), ...card }];
+      persist(db);
+    },
+    async removeArrivalCard(id) {
+      const db = load();
+      db.arrivalCards = (db.arrivalCards ?? []).filter((x) => x.id !== id);
       persist(db);
     },
     async listPlacePhotos(placeId) {

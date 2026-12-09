@@ -4,6 +4,7 @@ import { fmtRange } from '../lib/dates';
 import type { SharedTrip } from '../lib/types';
 import { ExampleBanner, Icon, Segmented } from '../ui';
 import { DayList } from './Itinerary';
+import { isBaliTrip, TripEssentials } from './Essentials';
 import { OverviewBody } from './Overview';
 
 /** Public, read-only page for friends. Data comes only from get_shared_trip(). */
@@ -58,7 +59,8 @@ export function ShareView({ token }: { token: string }) {
         {trip.is_example && <ExampleBanner />}
         <Segmented value={view} onChange={setView} options={[{ value: 'overview', label: 'Overview' }, { value: 'itinerary', label: 'Full itinerary' }]} />
         {view === 'overview'
-          ? <OverviewBody items={items} start={trip.start_date} end={trip.end_date} name={trip.name} subtitle={trip.destination ?? undefined} />
+          ? <OverviewBody items={items} start={trip.start_date} end={trip.end_date} name={trip.name} subtitle={trip.destination ?? undefined}
+              essentials={isBaliTrip(trip) ? <TripEssentials /> : undefined} />
           : <DayList items={items} start={trip.start_date} end={trip.end_date} />}
         <p className="credit">{fmtRange(trip.start_date, trip.end_date)}</p>
       </main>

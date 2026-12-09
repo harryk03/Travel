@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Expenses } from './components/Expenses';
 import { ItemForm } from './components/ItemForm';
 import { Itinerary } from './components/Itinerary';
+import { ArrivalUpload, isBaliTrip, TripEssentials } from './components/Essentials';
 import { OverviewBody } from './components/Overview';
 import { Places } from './components/Places';
 import { SettingsSheet, ShareSheet } from './components/Settings';
@@ -183,6 +184,7 @@ function TripScreen({ tripId, user, onSwitch, onSignOut }: { tripId: string; use
                   name={trip.name} subtitle={[trip.destination, mine.custom ? `your dates ${fmtRange(mine.start, mine.end)}` : `${data.travellers.length} ${data.travellers.length === 1 ? 'traveller' : 'travellers'}`].filter(Boolean).join(' · ')}
                   onOpen={offline ? undefined : (i) => setEditing(i)}
                   onToggleStatus={offline ? undefined : (i) => void ctx.act(() => backend.save('items', { ...i, status: i.status === 'confirmed' ? 'tentative' : 'confirmed' }))}
+                  essentials={isBaliTrip(trip) ? <TripEssentials arrival={<ArrivalUpload />} /> : undefined}
                   onReorder={offline ? undefined : (changed) => void ctx.act(() => backend.saveMany('items', changed.map((x) => ({ ...x }))))} />
               </div>
             )}
