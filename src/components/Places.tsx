@@ -6,7 +6,7 @@ import { extractUrl, isGoogleMapsUrl, parseMapsUrl, resolveShortLink, safeHttpUr
 import { CATEGORY_META, placeGroup, placeMeta, type InboxFile, type InboxItem, type Item, type Place, type PlaceBranch, type PlaceCategory, type PlacePhoto } from '../lib/types';
 import { Empty, Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 import type { Pin } from './PlacesMap';
-import { MapLinks } from './ItemCard';
+import { BookingLinks, MapLinks } from './ItemCard';
 
 // Built-in categories you can pick (custom ones come from your own places). Spa needs migration 010.
 const CATS = (Object.keys(CATEGORY_META) as PlaceCategory[]).filter((c) => c !== 'custom');
@@ -110,7 +110,9 @@ export function Places() {
     }
     return [...m.entries()].filter(([, g]) => g.count > 0);
   }, [data.places]);
-  const shown = data.places.filter((p) => filter === 'all' || placeGroup(p) === filter);
+  // "Villa stays": our booked stays from the itinerary (not saved places), as cards and as the only map pins.
+  const villas = useMemo(() => data.items.filter((i) => i.kind === 'stay').sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)), [data.items]);
+  const shown = filter === 'villas' ? [] : data.places.filter((p) => filter === 'all' || placeGroup(p) === filter);
 
   const fromLink = async () => {
     const url = extractUrl(paste);
@@ -180,6 +182,9 @@ export function Places() {
 
       <div className="chips" role="tablist">
         <button className={filter === 'all' ? 'chip on' : 'chip'} onClick={() => setFilter('all')}>All {data.places.length}</button>
+        {villas.length > 0 && (
+          <button className={filter === 'villas' ? 'chip on' : 'chip'} onClick={() => { setFilter('villas'); setSelected(null); }}>{VILLA_EMOJI} Villa stays {villas.length}</button>
+        )}
         {groups.map(([key, g]) => (
           <button key={key} className={filter === key ? 'chip on' : 'chip'} onClick={() => setFilter(key)}>
             {g.emoji} {g.label} {g.count}
@@ -188,8 +193,26 @@ export function Places() {
       </div>
 
       {view === 'map' ? (
-        <MapView places={shown} stays={data.items.filter((i) => i.kind === 'stay')}
+        <MapView places={shown} stays={villas}
           selected={selected} onSelect={setSelected} onOpen={(p) => setDetailId(p.id)} onPin={offline ? undefined : setPinFor} thumbs={thumbs} />
+      ) : filter === 'villas' ? (
+        <div className="place-grid">
+          {villas.map((v) => (
+            <div key={v.id} className="card place-card villa-card" role={offline ? undefined : 'button'} tabIndex={offline ? undefined : 0}
+              onClick={offline ? undefined : () => editItem(v)} onKeyDown={(e) => !offline && e.key === 'Enter' && editItem(v)}>
+              <span className="place-thumb emoji">{VILLA_EMOJI}</span>
+              <div className="place-main">
+                <div className="item-title">{v.title}</div>
+                <div className="item-sub">{fmtRange(v.day, v.end_day)}{v.location_name ? ` · ${v.location_name}` : ''}</div>
+                <div className="item-notes">{v.status === 'confirmed' ? 'Booked' : 'To book'}{hasPin(v) ? '' : ' · not on the map yet: add its Google Maps link'}</div>
+                <div className="item-foot" onClick={(e) => e.stopPropagation()}>
+                  <MapLinks p={v} />
+                  <BookingLinks item={v} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       ) : shown.length === 0 ? (
         <Empty emoji="📍" title="No places saved yet">
           <p className="muted small">In Google Maps tap Share → Copy link, then paste it above.</p>
