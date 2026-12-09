@@ -81,7 +81,7 @@ export function Places() {
     const name = x.name ?? x.note ?? '';
     const isMapShare = Boolean(x.maps_url && x.maps_url === x.url);
     let parsed = x.maps_url ? parseMapsUrl(x.maps_url) : null;
-    if (parsed?.isShortLink && backend.mode === 'cloud') {
+    if (parsed && parsed.lat == null && backend.mode === 'cloud') {
       const full = await resolveShortLink(x.maps_url!);
       if (full) parsed = { ...(parseMapsUrl(full) ?? parsed), url: x.maps_url!, isShortLink: false };
     }
@@ -110,6 +110,29 @@ export function Places() {
     }
     return [...m.entries()].filter(([, g]) => g.count > 0);
   }, [data.places]);
+  // Repair: villas and places that have a Google Maps link but no pin (e.g. a phone share link saved before
+  // links were expanded). Fill in just the missing pin, once per item per visit; nothing else changes.
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    if (offline || backend.mode !== 'cloud') return;
+    const todo = [
+      ...data.items.filter((i) => i.kind === 'stay' && i.maps_url && i.lat == null).map((i) => ({ table: 'items' as const, row: i })),
+      ...data.places.filter((p) => p.maps_url && p.lat == null).map((p) => ({ table: 'places' as const, row: p })),
+    ].filter((x) => !tried.current.has(x.row.id)).slice(0, 12);
+    if (!todo.length) return;
+    todo.forEach((x) => tried.current.add(x.row.id));
+    void (async () => {
+      let pinned = 0;
+      for (const { table, row } of todo) {
+        const full = await resolveShortLink(row.maps_url!);
+        const pin = full ? parseMapsUrl(full) : null;
+        if (pin?.lat == null || pin.lng == null) continue;
+        try { await backend.save(table, { ...row, lat: pin.lat, lng: pin.lng } as never); pinned++; } catch { /* leave it unpinned */ }
+      }
+      if (pinned) await act(async () => undefined, `${pinned} ${pinned === 1 ? 'pin' : 'pins'} added from Google Maps links`);
+    })();
+  }, [data.items, data.places, offline, backend, act]);
+
   // "Villa stays": our booked stays from the itinerary (not saved places), as cards and as the only map pins.
   const villas = useMemo(() => data.items.filter((i) => i.kind === 'stay').sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)), [data.items]);
   const shown = filter === 'villas' ? [] : data.places.filter((p) => filter === 'all' || placeGroup(p) === filter);
@@ -120,7 +143,7 @@ export function Places() {
     setBusy(true);
     setHint('');
     let parsed = parseMapsUrl(url);
-    if (parsed?.isShortLink && backend.mode === 'cloud') {
+    if (parsed && parsed.lat == null && backend.mode === 'cloud') {
       const full = await resolveShortLink(url);
       if (full) parsed = { ...(parseMapsUrl(full) ?? parsed), url, isShortLink: false };
     }
@@ -471,7 +494,7 @@ function PinSheet({ place, onClose }: { place: Place; onClose: () => void }) {
     setBusy(true);
     setHint('');
     let parsed = parseMapsUrl(url);
-    if (parsed?.isShortLink && backend.mode === 'cloud') {
+    if (parsed && parsed.lat == null && backend.mode === 'cloud') {
       const full = await resolveShortLink(url);
       if (full) parsed = { ...(parseMapsUrl(full) ?? parsed), url, isShortLink: false };
     }
@@ -681,7 +704,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       return;
     }
     let parsed = f.maps_url && f.maps_url !== initial.maps_url ? parseMapsUrl(f.maps_url) : null;
-    if (parsed?.isShortLink && backend.mode === 'cloud') {
+    if (parsed && parsed.lat == null && backend.mode === 'cloud') {
       const full = await resolveShortLink(f.maps_url.trim());
       if (full) parsed = { ...(parseMapsUrl(full) ?? parsed), isShortLink: false };
     }
@@ -690,7 +713,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
     for (const r of usedRows) {
       const url = extractUrl(r.maps_url) ?? r.maps_url.trim();
       let pin = url && url !== r.orig ? parseMapsUrl(url) : null;
-      if (pin?.isShortLink && backend.mode === 'cloud') {
+      if (pin && pin.lat == null && backend.mode === 'cloud') {
         const full = await resolveShortLink(url);
         if (full) pin = { ...(parseMapsUrl(full) ?? pin), isShortLink: false };
       }

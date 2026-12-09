@@ -31,6 +31,10 @@ describe('parseMapsUrl', () => {
   });
   it('returns null for text without a link', () => {
     expect(parseMapsUrl('just some text')).toBeNull();
+    // A phone share link expands to a name and ftid only; the server adds the pin it found on the page.
+    const shared = parseMapsUrl('https://maps.google.com/?q=House+of+Merchants,+Jl.+Pantai+Bingin&ftid=0x2dd:0x5c#!3d-8.8051!4d115.1132');
+    expect([shared?.name, shared?.lat, shared?.lng]).toEqual(['House of Merchants', -8.8051, 115.1132]);
+    expect(parseMapsUrl('https://maps.google.com/?q=House+of+Merchants&ftid=0x2dd:0x5c')?.lat).toBeNull();
   });
 });
 

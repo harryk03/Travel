@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { newPosition } from '../lib/itinerary';
-import { parseMapsUrl, safeHttpUrl } from '../lib/maps';
+import { parseMapsUrl, resolveShortLink, safeHttpUrl } from '../lib/maps';
 import { KIND_META, type Item, type ItemKind } from '../lib/types';
 import { Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 
@@ -34,7 +34,12 @@ export function ItemForm({ initial, onClose }: { initial: Partial<Item>; onClose
 
   const save = async () => {
     if (!f.title.trim() || !f.day) return;
-    const parsed = f.maps_url && f.maps_url !== initial.maps_url ? parseMapsUrl(f.maps_url) : null;
+    let parsed = f.maps_url && f.maps_url !== initial.maps_url ? parseMapsUrl(f.maps_url) : null;
+    // Short share links (maps.app.goo.gl) are expanded by the server, which also finds the pin when the link has none.
+    if (parsed && parsed.lat == null && backend.mode === 'cloud') {
+      const full = await resolveShortLink(f.maps_url.trim());
+      if (full) parsed = { ...(parseMapsUrl(full) ?? parsed), isShortLink: false };
+    }
     const dayChanged = initial.day !== f.day;
     const position = isNew || dayChanged
       ? newPosition(data.items.filter((i) => i.day === f.day && i.id !== initial.id), n(f.start_time))
