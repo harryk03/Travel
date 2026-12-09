@@ -103,10 +103,9 @@ export async function resolveShortLink(url: string): Promise<string | null> {
   try {
     const res = await fetch(`/api/resolve-maps?url=${encodeURIComponent(url)}`);
     if (!res.ok) return null;
-    const data = (await res.json()) as { url?: string; lat?: number; lng?: number };
-    if (!data.url) return null;
-    // The server found the pin on the Google page (the link itself had none): carry it in the link we parse.
-    return data.lat != null && data.lng != null && !parseMapsUrl(data.url)?.lat ? `${data.url}#!3d${data.lat}!4d${data.lng}` : data.url;
+    const data = (await res.json()) as { url?: string };
+    // Only the expanded link is used. (Pins the server once read from Google's page were unreliable and are ignored.)
+    return data.url ?? null;
   } catch {
     return null;
   }
