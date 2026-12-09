@@ -105,3 +105,20 @@ export function settleUp(expenses: Expense[], currency: Currency): Settlement[] 
   }
   return out;
 }
+
+/**
+ * What's still owed on a line, item by item. Payments (and anything owed the other way) go against the oldest
+ * costs first, so fully paid items drop off and the one being paid shows what's left of it.
+ * `items` are signed: + is a cost owed, − is a payment or credit. Returns the costs with something left.
+ */
+export function stillOwed<T>(items: Array<{ item: T; v: number; day: string }>, c: Currency): Array<{ item: T; left: number; full: number }> {
+  let credit = items.filter((x) => x.v < 0).reduce((a, x) => a - x.v, 0);
+  const out: Array<{ item: T; left: number; full: number }> = [];
+  for (const x of items.filter((y) => y.v > 0).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))) {
+    const used = Math.min(credit, x.v);
+    credit = round(credit - used, c);
+    const left = round(x.v - used, c);
+    if (left >= 1 / unit(c)) out.push({ item: x.item, left, full: x.v });
+  }
+  return out;
+}

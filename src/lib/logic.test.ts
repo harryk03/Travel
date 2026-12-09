@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { tripPhase } from './dates';
 import { currentAndUpcomingStays, itemsInRange, newPosition, personalRange, swapWithNeighbour, toShared } from './itinerary';
 import { directionsUrl, openInMapsUrl, parseMapsUrl, safeHttpUrl } from './maps';
-import { balances, equalShares, settleUp, sharesTotal } from './money';
+import { balances, equalShares, settleUp, sharesTotal, stillOwed } from './money';
 import { sampleTrip } from './sample';
 import type { Expense, Item, Traveller, TripData } from './types';
 
@@ -115,6 +115,20 @@ describe('who pays who', () => {
     expect(settleUp([villa, flight, pay('p2', 912, false)], 'AUD').some((p) => p.from === 'adem' || p.to === 'adem')).toBe(false);
     // A part payment leaves the rest on the same line.
     expect(settleUp([villa, flight, pay('p3', 500, false)], 'AUD').find((p) => p.from === 'adem' && p.to === 'harry')?.amount).toBe(412);
+  });
+});
+
+describe('still owed', () => {
+  it('pays off the oldest costs first and shows what is left', () => {
+    const items = [
+      { item: 'kenaya', v: 289.43, day: '2026-11-25' }, { item: 'industrial', v: 286.46, day: '2026-11-26' },
+      { item: 'finns bday', v: 32.73, day: '2026-11-30' }, { item: 'uluwatu', v: 511.70, day: '2026-12-02' },
+      { item: 'paid', v: -1174, day: '2026-12-08' }, { item: 'savaya', v: 52.79, day: '2026-12-08' },
+      { item: 'finns nye', v: 267.38, day: '2026-12-09' },
+    ];
+    expect(stillOwed(items, 'AUD')).toEqual([{ item: 'finns nye', left: 266.49, full: 267.38 }]);
+    expect(stillOwed(items.filter((x) => x.item !== 'paid'), 'AUD')).toHaveLength(6);
+    expect(stillOwed([...items, { item: 'rest', v: -266.49, day: '2026-12-10' }], 'AUD')).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { fmtDay, todayISO } from '../lib/dates';
-import { balances, betweenPair, CURRENCIES, equalShares, formatMoney, round, roundUpOwed, settleUp, sharesTotal, unit, type Settlement } from '../lib/money';
+import { balances, betweenPair, CURRENCIES, equalShares, formatMoney, round, roundUpOwed, settleUp, sharesTotal, stillOwed, unit, type Settlement } from '../lib/money';
 import type { Currency, Expense, Share } from '../lib/types';
 import { Empty, Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 
@@ -31,6 +31,9 @@ export function Expenses() {
   // Detail views: one line of "Who pays who" (its expenses and repayments), or one person's summary.
   const [pair, setPair] = useState<{ s: Settlement } | null>(null);
   const [person, setPerson] = useState<string | null>(null);
+  // Full history between you and one person (Payments tab), kept out of Who pays who.
+  const [history, setHistory] = useState<string | null>(null);
+  const historyWith = myId ? travellers.filter((t) => t.id !== myId && betweenPair(expenses, myId, t.id, currency).length > 0) : [];
   const isPersonal = (e: Expense) => e.kind === 'expense' && e.paid_by === myId && e.shares.length === 1 && e.shares[0].traveller_id === myId;
   const myItems = mine.filter((e) => myShareOf(e) > 0).sort((a, b) => (a.spent_on < b.spent_on ? 1 : a.spent_on > b.spent_on ? -1 : 0));
   const myPersonal = myItems.filter(isPersonal).reduce((a, e) => a + e.amount, 0);
@@ -138,6 +141,25 @@ export function Expenses() {
         </section>
       )}
 
+      {tab === 'payments' && historyWith.length > 0 && (
+        <section className="section ex-pane">
+          <div className="section-head"><h2 className="section-title">History with</h2><span className="section-meta">Everything, paid or not</span></div>
+          <div className="list">
+            {historyWith.map((t) => {
+              const line = plan.find((x) => (x.from === t.id && x.to === myId) || (x.from === myId && x.to === t.id));
+              return (
+                <div key={t.id} className="exp" role="button" tabIndex={0} onClick={() => setHistory(t.id)} onKeyDown={(ev) => ev.key === 'Enter' && setHistory(t.id)}>
+                  <span className="exp-title">{t.name}</span>
+                  <span className={`exp-amt ${line ? (line.to === myId ? 'pos' : '') : 'muted'}`}>
+                    {line ? (line.to === myId ? `owes you ${formatMoney(line.amount, currency, true)}` : `you owe ${formatMoney(line.amount, currency, true)}`) : 'settled'}
+                  </span>
+                  <span className="exp-sub">{(() => { const n = betweenPair(expenses, myId!, t.id, currency).length; return `${n} ${n === 1 ? 'entry' : 'entries'}`; })()}<Icon name="right" size={14} /></span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {tab === 'payments' && (
         <section className="section ex-pane">
           {payments.length === 0 ? <Empty title={`No ${currency} payments yet`}>When someone pays someone back, tap Record in Balances</Empty> : months(payments).map(([m, list]) => (
@@ -292,8 +314,13 @@ export function Expenses() {
         </div>
       )}
 
+      {history && myId && !form && (() => {
+        const line = plan.find((x) => (x.from === history && x.to === myId) || (x.from === myId && x.to === history));
+        return <PairSheet mode="history" s={line ?? { from: history, to: myId, amount: 0, currency }} list={expenses} name={name}
+          onOpen={offline ? undefined : (e) => setForm(e)} onClose={() => setHistory(null)} />;
+      })()}
       {pair && !form && (
-        <PairSheet s={pair.s} list={expenses} name={name}
+        <PairSheet mode="owed" s={pair.s} list={expenses} name={name}
           onOpen={offline ? undefined : (e) => setForm(e)} onRecord={offline ? undefined : () => { repay(pair.s); setPair(null); }}
           onClose={() => setPair(null)} />
       )}
@@ -306,9 +333,12 @@ export function Expenses() {
   );
 }
 
-/** Every expense and repayment between two people, and how they add up to the line in "Who pays who". */
-function PairSheet({ s, list, name, onOpen, onRecord, onClose }: {
-  s: Settlement; list: Expense[]; name: (id: string) => string;
+/**
+ * Between two people. "owed" (from Who pays who): only what's still to pay, with payments taken off the oldest
+ * costs first. "history" (from Payments): every expense and payment between them, paid or not.
+ */
+function PairSheet({ mode, s, list, name, onOpen, onRecord, onClose }: {
+  mode: 'owed' | 'history'; s: Settlement; list: Expense[]; name: (id: string) => string;
   onOpen?: (e: Expense) => void; onRecord?: () => void; onClose: () => void;
 }) {
   const { from, to, currency } = s;
@@ -322,29 +352,53 @@ function PairSheet({ s, list, name, onOpen, onRecord, onClose }: {
   const owed = round(rows.filter((r) => r.v > 0).reduce((a, r) => a + r.v, 0), currency);
   const back = round(-rows.filter((r) => r.v < 0).reduce((a, r) => a + r.v, 0), currency);
   const net = round(owed - back, currency);
+  const open = stillOwed(rows.map((r) => ({ item: r.e, v: r.v, day: r.e.spent_on })), currency);
   const label = (e: Expense) => (e.kind === 'repayment' ? `${name(e.paid_by)} paid ${name(e.shares[0]?.traveller_id ?? '')}` : e.description || 'Expense');
-  const sub = (e: Expense, v: number) => e.kind === 'repayment'
+  const sub = (e: Expense) => e.kind === 'repayment'
     ? `Repayment · ${fmtDay(e.spent_on)}`
     : `Share of ${formatMoney(e.amount, currency)} · paid by ${name(e.paid_by)} · ${fmtDay(e.spent_on)}`;
+  const lock = (e: Expense) => e.is_private && <Icon name="lock" size={14} />;
+  const tap = (e: Expense) => (onOpen ? { role: 'button', tabIndex: 0, onClick: () => onOpen(e) } : {});
+
+  if (mode === 'history') {
+    return (
+      <Sheet title={`${name(from)} & ${name(to)}`} onClose={onClose}>
+        <p className="pair-total"><span className="amt">{s.amount > 0 ? formatMoney(s.amount, currency, true) : 'Settled'}</span>
+          <span className="muted small">{s.amount > 0 ? `${name(from)} still ${name(from) === 'You' ? 'owe' : 'owes'} ${name(to)}` : `Nothing left to pay in ${currency}`}</span></p>
+        <div className="pair-list">
+          {rows.map(({ e, v }) => (
+            <div key={e.id} className="pair-row" {...tap(e)}>
+              <span className="pair-what"><span>{label(e)}{lock(e)}</span><span className="when">{sub(e)}</span></span>
+              <span className={`amt ${v < 0 ? 'pos' : ''}`}>{v < 0 ? '−' : '+'}{formatMoney(Math.abs(v), currency)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="pair-sum">
+          <div><span>Owed to {name(to)}</span><span className="amt">{formatMoney(owed, currency)}</span></div>
+          {back > 0 && <div><span>Paid back, or owed the other way</span><span className="amt">−{formatMoney(back, currency)}</span></div>}
+          <div className="total"><span>Left</span><span className="amt">{formatMoney(Math.max(net, 0), currency)}</span></div>
+        </div>
+        <p className="muted small">Everything between {name(from) === 'You' ? 'you' : name(from)} and {name(to) === 'You' ? 'you' : name(to)}, shared and private, paid or not. Tap one to open it.</p>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet title={`${name(from)} → ${name(to)}`} onClose={onClose}
       footer={<><span className="spacer" />{onRecord && <button className="btn btn-primary" onClick={onRecord}>Record a payment</button>}</>}>
       <p className="pair-total"><span className="amt">{formatMoney(s.amount, currency, true)}</span>
         <span className="muted small">{s.hasPrivate ? 'Includes private · ' : ''}Exact {formatMoney(net, currency)}, rounded up to pay</span></p>
       <div className="pair-list">
-        {rows.map(({ e, v }) => (
-          <div key={e.id} className="pair-row" role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} onClick={onOpen ? () => onOpen(e) : undefined}>
-            <span className="pair-what"><span>{label(e)}{e.is_private && <Icon name="lock" size={14} />}</span><span className="when">{sub(e, v)}</span></span>
-            <span className={`amt ${v < 0 ? 'pos' : ''}`}>{v < 0 ? '−' : '+'}{formatMoney(Math.abs(v), currency)}</span>
+        {open.map(({ item: e, left, full }) => (
+          <div key={e.id} className="pair-row" {...tap(e)}>
+            <span className="pair-what"><span>{label(e)}{lock(e)}</span>
+              <span className="when">{left < full ? `${formatMoney(left, currency)} of ${formatMoney(full, currency)} left · ` : ''}{sub(e)}</span></span>
+            <span className="amt">{formatMoney(left, currency)}</span>
           </div>
         ))}
       </div>
-      <div className="pair-sum">
-        <div><span>Shares of {name(to)}’s payments</span><span className="amt">{formatMoney(owed, currency)}</span></div>
-        {back > 0 && <div><span>Less repayments and shares the other way</span><span className="amt">−{formatMoney(back, currency)}</span></div>}
-        <div className="total"><span>Still to pay</span><span className="amt">{formatMoney(net, currency)}</span></div>
-      </div>
-      <p className="muted small">Everything between these two people counts here, shared and private, and any payment between them comes off. Tap one to open it.</p>
+      <div className="pair-sum"><div className="total"><span>Still to pay</span><span className="amt">{formatMoney(net, currency)}</span></div></div>
+      <p className="muted small">Payments come off the oldest costs first, so what’s paid drops off this list. The full history is under Payments → History with.</p>
     </Sheet>
   );
 }
