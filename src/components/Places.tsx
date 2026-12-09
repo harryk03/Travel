@@ -15,6 +15,8 @@ const QUICK_EMOJI = ['🎾', '🧘', '🏄', '🛍️', '🍹', '🎵', '📸', 
 // Leaflet and the map styles only download when someone opens the map.
 const PlacesMap = lazy(() => import('./PlacesMap'));
 const VIEW_KEY = 'triphq-places-view';
+/** Our villas' marker on the map. */
+const VILLA_EMOJI = '🏯';
 const hasPin = (x: { lat: number | null; lng: number | null }) => x.lat != null && x.lng != null;
 /** Extra locations (migration 015), if any. */
 const branchesOf = (p: Place): PlaceBranch[] => (Array.isArray(p.branches) ? p.branches : []);
@@ -243,7 +245,7 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
     ...places.flatMap((p) => branchesOf(p).map((b, n) => ({ b, n })).filter(({ b }) => hasPin(b))
       .map(({ b, n }) => ({ id: `${p.id}~${n}`, lat: b.lat!, lng: b.lng!, emoji: placeMeta(p).emoji, label: `${p.name} · ${b.label}` }))),
     // Our villas: main markers, always shown whatever the filter, labelled with their dates.
-    ...stays.filter(hasPin).map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: CATEGORY_META.stay.emoji, key: true,
+    ...stays.filter(hasPin).map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: VILLA_EMOJI, key: true,
       label: `${i.location_name ? (i.location_name.split(',').pop() || i.location_name).trim() : i.title} · ${stayDates(i)}` })),
   ], [places, stays]);
   const unpinned = places.filter((p) => !onMap(p));
@@ -276,7 +278,7 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
         )}
         {stay && (
           <div className="map-banner">
-            <span className="place-thumb large emoji">{CATEGORY_META.stay.emoji}</span>
+            <span className="place-thumb large emoji">{VILLA_EMOJI}</span>
             <div className="map-banner-main">
               <div className="map-banner-title">{stay.title}</div>
               <div className="map-banner-sub">{fmtRange(stay.day, stay.end_day)}{stay.location_name && stay.location_name !== stay.title ? ` · ${stay.location_name}` : ''}</div>
