@@ -23,14 +23,31 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     if (event === 'PASSWORD_RECOVERY') recovery = true;
   });
 
+  // Offline sign-in: the login token lasts about an hour. With no signal Supabase can't renew it, so it reports
+  // "no session" even though the login is still saved on this device (it only deletes it on sign-out or when the
+  // server rejects it). Fall back to that saved login so the app stays signed in and shows the cached trip.
+  const storageKey = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`;
+  const savedUser = (): User | null => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      const s = raw ? (JSON.parse(raw) as { refresh_token?: string; user?: SbUser }) : null;
+      return s?.refresh_token ? toUser(s.user) : null;
+    } catch {
+      return null;
+    }
+  };
+
   return {
     mode: 'cloud',
     async currentUser() {
-      const { data } = await sb.auth.getSession();
-      return toUser(data.session?.user);
+      // Weak signal can stall the token refresh; don't leave the app on a spinner.
+      const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000));
+      const res = await Promise.race([sb.auth.getSession(), timeout]).catch(() => null);
+      return toUser(res?.data.session?.user) ?? savedUser();
     },
     onAuthChange(cb) {
-      const { data } = sb.auth.onAuthStateChange((_e, session) => cb(toUser(session?.user)));
+      const { data } = sb.auth.onAuthStateChange((event, session) =>
+        cb(toUser(session?.user) ?? (event === 'SIGNED_OUT' ? null : savedUser())));
       return () => data.subscription.unsubscribe();
     },
     async signIn(email, password) {

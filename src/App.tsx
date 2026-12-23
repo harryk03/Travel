@@ -42,7 +42,8 @@ export default function App() {
 
 function Member({ joinCode }: { joinCode: string | null }) {
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [trips, setTrips] = useState<Trip[] | null>(null);
+  // Start from the saved list so the app opens straight away on weak or no signal; the live list replaces it.
+  const [trips, setTrips] = useState<Trip[] | null>(() => cache.trips());
   const [tripId, setTripId] = useState<string | null>(() => cache.lastTripId());
 
   useEffect(() => {
@@ -89,7 +90,7 @@ function Member({ joinCode }: { joinCode: string | null }) {
 
 function TripScreen({ tripId, user, onSwitch, onSignOut }: { tripId: string; user: User; onSwitch: () => void; onSignOut: () => void }) {
   const [data, setData] = useState<TripData | null>(() => cache.trip(tripId));
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState(() => !navigator.onLine && !!cache.trip(tripId));
   const [tab, setTab] = useState<Tab>(() => (sessionStorageGet('tab') as Tab) || 'overview');
   const [editing, setEditing] = useState<Partial<Item> | null>(null);
   const [sheet, setSheet] = useState<'share' | 'settings' | null>(null);
@@ -116,12 +117,15 @@ function TripScreen({ tripId, user, onSwitch, onSignOut }: { tripId: string; use
     void reload();
     const unsub = backend.subscribe(tripId, () => void reload());
     const onVis = () => document.visibilityState === 'visible' && void reload();
+    const onOffline = () => cache.trip(tripId) && setOffline(true);
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('online', onVis);
+    window.addEventListener('offline', onOffline);
     return () => {
       unsub();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('online', onVis);
+      window.removeEventListener('offline', onOffline);
     };
   }, [tripId, reload]);
 
