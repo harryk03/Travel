@@ -199,3 +199,40 @@ describe('personal dates', () => {
     expect(itemsInRange(items, '2026-12-23', '2026-12-31').map((i) => i.id)).toEqual(['f1', 's1', 's2', 'a1']);
   });
 });
+
+describe('opening hours', async () => {
+  const { fmtHoursDay, fmtTime, openState } = await import('./hours');
+  const week = (r: [string, string][]) => Array.from({ length: 7 }, () => r);
+  // 2026-12-23 is a Wednesday. Bali is UTC+8.
+  const bali = (iso: string) => new Date(`${iso}+08:00`);
+  it('formats times and days', () => {
+    expect(fmtTime('06:30')).toBe('6:30 AM');
+    expect(fmtTime('12:00')).toBe('12 PM');
+    expect(fmtTime('00:00', true)).toBe('midnight');
+    expect(fmtHoursDay([['06:30', '23:00']])).toBe('6:30 AM – 11 PM');
+    expect(fmtHoursDay([])).toBe('Closed');
+    expect(fmtHoursDay([['00:00', '24:00']])).toBe('Open 24 hours');
+    expect(fmtHoursDay([['09:00', '12:00'], ['13:00', '18:00']])).toBe('9 AM – 12 PM, 1 PM – 6 PM');
+  });
+  it('knows open now and closing time, in Bali time', () => {
+    const h = { tz: 'Asia/Makassar', days: week([['06:30', '23:00']]) };
+    expect(openState(h, bali('2026-12-23T18:23'))).toEqual({ open: true, text: 'Closes 11 PM' });
+    expect(openState(h, bali('2026-12-23T23:30'))).toEqual({ open: false, text: 'Opens tomorrow 6:30 AM' });
+    expect(openState(h, bali('2026-12-24T05:00'))).toEqual({ open: false, text: 'Opens 6:30 AM' });
+  });
+  it('handles places open past midnight and closed days', () => {
+    // Closed Monday, otherwise 10 PM – 4 AM.
+    const club = { tz: 'Asia/Makassar', days: [[], ...Array.from({ length: 6 }, () => [['22:00', '04:00']])] as [string, string][][] };
+    expect(openState(club, bali('2026-12-24T02:00'))).toEqual({ open: true, text: 'Closes 4 AM' }); // Wed night into Thu
+    expect(openState(club, bali('2026-12-28T02:00'))).toEqual({ open: true, text: 'Closes 4 AM' }); // Sun night into Mon
+    expect(openState(club, bali('2026-12-28T12:00'))).toEqual({ open: false, text: 'Opens tomorrow 10 PM' });
+    expect(openState({ status: 'temporarily_closed' }, bali('2026-12-23T12:00'))).toEqual({ open: false, text: 'Temporarily closed' });
+    expect(openState({ tz: 'Asia/Makassar', days: week([['00:00', '24:00']]) }, bali('2026-12-23T03:00'))).toEqual({ open: true, text: 'Open 24 hours' });
+    expect(openState(null, new Date())).toBeNull();
+  });
+  it('works out the day in the place time zone, not the device', () => {
+    const h = { tz: 'Asia/Makassar', days: [[['09:00', '17:00']], [], [], [], [], [], []] as [string, string][][] };
+    // Monday 10 AM in Bali is Monday 2 AM UTC.
+    expect(openState(h, new Date('2026-12-28T02:00:00Z'))?.open).toBe(true);
+  });
+});

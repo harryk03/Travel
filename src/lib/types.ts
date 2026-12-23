@@ -56,6 +56,21 @@ export interface Place {
   /** Migration 015: extra locations of the same place (e.g. a café with three spots). The address and pin above
    *  stay the main one. Undefined until the migration has run. */
   branches?: PlaceBranch[];
+  /** Migration 017: opening hours, null when unknown. Undefined until the migration has run. */
+  hours?: PlaceHours | null;
+}
+
+/** Opening hours (migration 017). `days` is Monday first; each day is a list of [open, close] in "HH:MM",
+ *  [] when closed. A close at or before the open runs past midnight; ["00:00", "24:00"] is open all day. */
+export interface PlaceHours {
+  days?: [string, string][][];
+  status?: 'temporarily_closed' | 'permanently_closed';
+  /** IANA time zone the times are in, e.g. "Asia/Makassar" for Bali. */
+  tz?: string;
+  source?: string;
+  /** YYYY-MM-DD the hours were last checked. */
+  checked?: string;
+  note?: string;
 }
 
 /** One more location of a place: its own pin on the map, same place everywhere else. */

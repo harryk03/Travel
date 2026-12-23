@@ -119,6 +119,7 @@ const paths: Record<string, string> = {
   up: 'm18 15-6-6-6 6',
   right: 'm9 18 6-6-6-6',
   down: 'm6 9 6 6 6-6',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   x: 'M18 6 6 18M6 6l12 12',
 };
 

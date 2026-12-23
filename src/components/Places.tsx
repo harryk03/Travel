@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { decodeEntities } from '../../api/_inbox-extract.js';
 import { fmtDay, fmtRange } from '../lib/dates';
+import { DAY_NAMES, fmtHoursDay, hasDays, localNow, openState, zoneLabel } from '../lib/hours';
 import { fmtPhone, makeThumb, shrinkImage, validPhone, waDigits } from '../lib/images';
 import { extractUrl, isGoogleMapsUrl, parseMapsUrl, resolveShortLink, safeHttpUrl } from '../lib/maps';
-import { CATEGORY_META, placeGroup, placeMeta, type InboxFile, type InboxItem, type Item, type Place, type PlaceBranch, type PlaceCategory, type PlacePhoto } from '../lib/types';
+import { CATEGORY_META, placeGroup, placeMeta, type InboxFile, type InboxItem, type Item, type Place, type PlaceBranch, type PlaceCategory, type PlaceHours, type PlacePhoto } from '../lib/types';
 import { Empty, Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 import type { Pin } from './PlacesMap';
 import { BookingLinks, MapLinks } from './ItemCard';
@@ -454,6 +455,7 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
         </div>
       )}
       <p className="detail-meta"><span>{meta.emoji}</span>{meta.label}{place.address ? ` · ${place.address}` : ''}</p>
+      {place.hours && <HoursBlock hours={place.hours} />}
       <div className="item-foot detail-links">
         <MapLinks p={place} />
         <SiteLink url={place.website} />
@@ -478,6 +480,53 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
       {place.notes && <div className="detail-notes">{place.notes}</div>}
       {place.helper_added && <div className="helper-meta">Added by Claude</div>}
     </Sheet>
+  );
+}
+
+/** Opening hours on a place (migration 017): today's hours up top with an open / closed badge in the place's own
+ *  time zone, and the whole week a tap away. */
+function HoursBlock({ hours }: { hours: PlaceHours }) {
+  const [now, setNow] = useState(() => new Date());
+  const [week, setWeek] = useState(false);
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const state = openState(hours, now);
+  const days = hasDays(hours) ? hours.days : null;
+  const today = localNow(now, hours.tz).day;
+  let deviceTz = '';
+  try { deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* ignore */ }
+  const otherZone = Boolean(hours.tz && deviceTz && deviceTz !== hours.tz);
+  const checked = hours.checked ? fmtDay(hours.checked, { day: 'numeric', month: 'short' }) : '';
+  const source = [hours.source, checked && `checked ${checked}`].filter(Boolean).join(', ');
+  return (
+    <div className="hours">
+      {state && (
+        <div className="hours-now">
+          <Icon name="clock" size={18} />
+          <span className={`hours-badge ${state.open ? 'open' : 'closed'}`}>{state.open ? 'Open now' : hours.status ? state.text : 'Closed now'}</span>
+          {!hours.status && <span className="hours-next">{state.text}</span>}
+        </div>
+      )}
+      {days && (
+        <>
+          <div className="hours-today"><span className="hours-day">Today</span><span className="hours-times">{fmtHoursDay(days[today])}</span></div>
+          {week && (
+            <div className="hours-week">
+              {DAY_NAMES.map((name, d) => (
+                <div key={name} className={`hours-row${d === today ? ' is-today' : ''}`}>
+                  <span className="hours-day">{name}</span><span className="hours-times">{fmtHoursDay(days[d])}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <button type="button" className="link-btn hours-toggle" onClick={() => setWeek((w) => !w)}>{week ? 'Hide week' : 'All week'}</button>
+        </>
+      )}
+      {hours.note && <p className="hours-note">{hours.note}</p>}
+      {(source || otherZone) && <p className="hours-src">{[source, otherZone && `${zoneLabel(hours.tz)} time`].filter(Boolean).join(' · ')}</p>}
+    </div>
   );
 }
 
