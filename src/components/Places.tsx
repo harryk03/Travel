@@ -4,14 +4,21 @@ import { fmtDay, fmtRange } from '../lib/dates';
 import { DAY_NAMES, fmtHoursDay, hasDays, localNow, openState, zoneLabel } from '../lib/hours';
 import { fmtPhone, makeThumb, shrinkImage, validPhone, waDigits } from '../lib/images';
 import { extractUrl, isGoogleMapsUrl, parseMapsUrl, resolveShortLink, safeHttpUrl } from '../lib/maps';
-import { CATEGORY_META, placeGroup, placeMeta, type InboxFile, type InboxItem, type Item, type Place, type PlaceBranch, type PlaceCategory, type PlaceHours, type PlacePhoto } from '../lib/types';
+import { CATEGORY_META, catInfo, catKey, placeCats, placeKeys, placeMeta, type CatInfo, type PlaceCat, type InboxFile, type InboxItem, type Item, type Place, type PlaceBranch, type PlaceCategory, type PlaceHours, type PlacePhoto } from '../lib/types';
 import { Empty, Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 import type { Pin } from './PlacesMap';
 import { BookingLinks, MapLinks } from './ItemCard';
 
-// Built-in categories you can pick (custom ones come from your own places). Spa needs migration 010.
+// Built-in categories you can pick (custom ones come from your own places). Spa needs migration 010;
+// Wellness club needs migration 018 (several categories per place).
 const CATS = (Object.keys(CATEGORY_META) as PlaceCategory[]).filter((c) => c !== 'custom');
-const pickable = (extras: boolean) => CATS.filter((c) => extras || c !== 'spa');
+const pickable = (extras: boolean, multi: boolean) => CATS.filter((c) => (extras || c !== 'spa') && (multi || c !== 'wellness_club'));
+/** Several categories per place: on once migration 018 has run (or in the demo). */
+const multiOn = (mode: string, places: Place[]) => mode === 'demo' || places.some((p) => Array.isArray(p.categories));
+const FILTER_KEY = 'triphq-places-filters';
+function savedFilters(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
 const QUICK_EMOJI = ['🎾', '🧘', '🏄', '🛍️', '🍹', '🎵', '📸', '🛵', '🍦', '🌅'];
 // Leaflet and the map styles only download when someone opens the map.
 const PlacesMap = lazy(() => import('./PlacesMap'));
@@ -52,7 +59,16 @@ function guessCategory(name: string, extras = false): PlaceCategory {
 
 export function Places() {
   const { data, editItem, offline, backend, act } = useTrip();
-  const [filter, setFilter] = useState<string>('all');
+  // Category filters: none = All. Several = places in ANY of them. "villas" shows our booked stays instead.
+  // Kept when switching List / Map, and on this device between visits.
+  const [filters, setFiltersState] = useState<string[]>(savedFilters);
+  const setFilters = (v: string[]) => { setFiltersState(v); try { localStorage.setItem(FILTER_KEY, JSON.stringify(v)); } catch { /* not saved */ } };
+  const villasOn = filters.includes('villas');
+  const toggleFilter = (key: string) => {
+    if (key === 'villas') return setFilters(villasOn ? [] : ['villas']);
+    const rest = filters.filter((k) => k !== 'villas');
+    setFilters(rest.includes(key) ? rest.filter((k) => k !== key) : [...rest, key]);
+  };
   const [paste, setPaste] = useState('');
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState('');
@@ -99,18 +115,22 @@ export function Places() {
   const setStatus = (x: InboxItem, status: InboxItem['status']) =>
     act(() => backend.updateInbox(x.id, { status }), status === 'dismissed' ? 'Dismissed' : 'Back in the inbox');
 
-  // One chip per category in use: built-ins in their usual order, then your custom ones by name.
+  // One chip per category in use: built-ins in their usual order, then your custom ones. A place in several
+  // categories counts once in each of them (All counts each place once).
   const groups = useMemo(() => {
     const m = new Map<string, { emoji: string; label: string; count: number }>();
     for (const c of CATS) m.set(c, { ...CATEGORY_META[c], count: 0 });
     for (const p of data.places) {
-      const key = placeGroup(p);
-      const g = m.get(key) ?? { ...placeMeta(p), count: 0 };
-      g.count += 1;
-      m.set(key, g);
+      for (const c of placeCats(p)) {
+        const g = m.get(c.key) ?? { emoji: c.emoji, label: c.label, count: 0 };
+        g.count += 1;
+        m.set(c.key, g);
+      }
     }
     return [...m.entries()].filter(([, g]) => g.count > 0);
   }, [data.places]);
+  // A saved filter for a category no place has any more is dropped, so nothing filters invisibly.
+  const activeFilters = filters.filter((k) => k === 'villas' || groups.some(([key]) => key === k));
   // Repair: villas and places that have a Google Maps link but no pin (e.g. a phone share link saved before
   // links were expanded). Fill in just the missing pin, once per item per visit; nothing else changes.
   const tried = useRef(new Set<string>());
@@ -136,7 +156,8 @@ export function Places() {
 
   // "Villa stays": our booked stays from the itinerary (not saved places), as cards and as the only map pins.
   const villas = useMemo(() => data.items.filter((i) => i.kind === 'stay').sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)), [data.items]);
-  const shown = filter === 'villas' ? [] : data.places.filter((p) => filter === 'all' || placeGroup(p) === filter);
+  const catFilters = activeFilters.filter((k) => k !== 'villas');
+  const shown = villasOn ? [] : catFilters.length === 0 ? data.places : data.places.filter((p) => placeKeys(p).some((k) => catFilters.includes(k)));
 
   const fromLink = async () => {
     const url = extractUrl(paste);
@@ -204,22 +225,28 @@ export function Places() {
           options={[{ value: 'list', label: 'List' }, { value: 'map', label: 'Map' }]} />
       </div>
 
-      <div className="chips" role="tablist">
-        <button className={filter === 'all' ? 'chip on' : 'chip'} onClick={() => setFilter('all')}>All {data.places.length}</button>
+      <div className="chips" role="group" aria-label="Filter by category">
+        <button className={activeFilters.length === 0 ? 'chip on' : 'chip'} aria-pressed={activeFilters.length === 0} onClick={() => { setFilters([]); setSelected(null); }}>All {data.places.length}</button>
         {villas.length > 0 && (
-          <button className={filter === 'villas' ? 'chip on' : 'chip'} onClick={() => { setFilter('villas'); setSelected(null); }}>{VILLA_EMOJI} Villa stays {villas.length}</button>
+          <button className={villasOn ? 'chip on' : 'chip'} aria-pressed={villasOn} onClick={() => { toggleFilter('villas'); setSelected(null); }}>{VILLA_EMOJI} Villa stays {villas.length}</button>
         )}
         {groups.map(([key, g]) => (
-          <button key={key} className={filter === key ? 'chip on' : 'chip'} onClick={() => setFilter(key)}>
+          <button key={key} className={catFilters.includes(key) ? 'chip on' : 'chip'} aria-pressed={catFilters.includes(key)} onClick={() => { toggleFilter(key); setSelected(null); }}>
             {g.emoji} {g.label} {g.count}
           </button>
         ))}
       </div>
+      {catFilters.length > 0 && (
+        <p className="filter-note">
+          {shown.length} {shown.length === 1 ? 'place' : 'places'} in {catFilters.length === 1 ? 'this category' : `any of these ${catFilters.length} categories`}
+          {' · '}<button type="button" className="link-btn" onClick={() => setFilters([])}>Clear filters</button>
+        </p>
+      )}
 
       {view === 'map' ? (
-        <MapView places={shown} stays={villas}
+        <MapView places={shown} stays={villas} filterKeys={catFilters}
           selected={selected} onSelect={setSelected} onOpen={(p) => setDetailId(p.id)} onPin={offline ? undefined : setPinFor} thumbs={thumbs} />
-      ) : filter === 'villas' ? (
+      ) : villasOn ? (
         <div className="place-grid">
           {villas.map((v) => (
             <div key={v.id} className="card place-card villa-card" role={offline ? undefined : 'button'} tabIndex={offline ? undefined : 0}
@@ -237,6 +264,8 @@ export function Places() {
             </div>
           ))}
         </div>
+      ) : shown.length === 0 && catFilters.length > 0 ? (
+        <Empty emoji="📍" title="No places in these categories"><button className="link-btn" onClick={() => setFilters([])}>Show all places</button></Empty>
       ) : shown.length === 0 ? (
         <Empty emoji="📍" title="No places saved yet">
           <p className="muted small">In Google Maps tap Share → Copy link, then paste it above.</p>
@@ -249,6 +278,7 @@ export function Places() {
               <PlaceThumb place={p} photo={thumbs.get(p.id)} />
               <div className="place-main">
                 <div className="item-title">{p.name}</div>
+                <CatBadges cats={placeCats(p)} />
                 {(p.address || branchesOf(p).length > 0) && (
                   <div className="item-sub">{branchesOf(p).length > 0 ? `${branchesOf(p).length + 1} locations · ${[shortArea(p.address) || 'Main', ...branchesOf(p).map((b) => b.label)].join(', ')}` : p.address}</div>
                 )}
@@ -282,19 +312,39 @@ export function Places() {
   );
 }
 
-function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
-  places: Place[]; stays: Item[]; selected: string | null; onSelect: (id: string | null) => void;
+/** Every category of a place, as small labelled badges (main one first). */
+function CatBadges({ cats, max }: { cats: CatInfo[]; max?: number }) {
+  const shown = max && cats.length > max ? cats.slice(0, max - 1) : cats;
+  const more = cats.length - shown.length;
+  return (
+    <div className={max ? 'cat-badges one-line' : 'cat-badges'} aria-label={`Categories: ${cats.map((c) => c.label).join(', ')}`}>
+      {shown.map((c) => <span key={c.key} className="cat-badge"><span aria-hidden="true">{c.emoji}</span>{c.label}</span>)}
+      {more > 0 && <span className="cat-badge more" title={cats.slice(shown.length).map((c) => c.label).join(', ')}>+{more}</span>}
+    </div>
+  );
+}
+
+/** A pin's emoji: the first of the place's categories being filtered on, else its main category. */
+function pinEmoji(p: Place, filterKeys: string[]): string {
+  const cats = placeCats(p);
+  return (cats.find((c) => filterKeys.includes(c.key)) ?? cats[0]).emoji;
+}
+
+function MapView({ places, stays, filterKeys = [], selected, onSelect, onOpen, onPin, thumbs }: {
+  places: Place[]; stays: Item[]; filterKeys?: string[]; selected: string | null; onSelect: (id: string | null) => void;
   onOpen: (p: Place) => void; onPin?: (p: Place) => void; thumbs: Map<string, PlacePhoto>;
 }) {
   const { toast } = useTrip();
   const pins = useMemo<Pin[]>(() => [
-    ...places.filter(hasPin).map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name })),
+    // One pin per physical location (main spot + any other locations), whatever categories the place is in.
+    // Its emoji is the category being filtered on when it matches one, else its main category.
+    ...places.filter(hasPin).map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: pinEmoji(p, filterKeys), label: p.name })),
     ...places.flatMap((p) => branchesOf(p).map((b, n) => ({ b, n })).filter(({ b }) => hasPin(b))
-      .map(({ b, n }) => ({ id: `${p.id}~${n}`, lat: b.lat!, lng: b.lng!, emoji: placeMeta(p).emoji, label: `${p.name} · ${b.label}` }))),
+      .map(({ b, n }) => ({ id: `${p.id}~${n}`, lat: b.lat!, lng: b.lng!, emoji: pinEmoji(p, filterKeys), label: `${p.name} · ${b.label}` }))),
     // Our villas: main markers, always shown whatever the filter, labelled with their dates.
     ...stays.filter(hasPin).map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: VILLA_EMOJI, key: true,
       label: `${i.location_name ? (i.location_name.split(',').pop() || i.location_name).trim() : i.title} · ${stayDates(i)}` })),
-  ], [places, stays]);
+  ], [places, stays, filterKeys]);
   const unpinned = places.filter((p) => !onMap(p));
   const unpinnedStays = stays.filter((i) => !hasPin(i));
   const { editItem, offline } = useTrip();
@@ -316,7 +366,8 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
             <PlaceThumb place={place} photo={thumbs.get(place.id)} large />
             <div className="map-banner-main">
               <div className="map-banner-title">{place.name}</div>
-              <div className="map-banner-sub">{[placeMeta(place).label, where, branchesOf(place).length ? `${branchesOf(place).length + 1} locations` : ''].filter(Boolean).join(' · ')}</div>
+              <CatBadges cats={placeCats(place)} />
+              <div className="map-banner-sub">{[where, branchesOf(place).length ? `${branchesOf(place).length + 1} locations` : ''].filter(Boolean).join(' · ')}</div>
               {place.notes && <div className="map-banner-note">{place.notes.split('\n')[0]}</div>}
             </div>
             <span className="map-banner-go" aria-hidden="true"><Icon name="right" size={18} /></span>
@@ -345,7 +396,7 @@ function MapView({ places, stays, selected, onSelect, onOpen, onPin, thumbs }: {
       {unpinned.length > 0 && (
         // Kept small and closed: most places get a pin automatically; this is only for the odd one out.
         <details className="unpinned">
-          <summary>{unpinned.length === 1 ? '1 place isn’t' : `${unpinned.length} places aren’t`} on the map yet</summary>
+          <summary><Icon name="places" size={14} />{unpinned.length === 1 ? '1 place here has' : `${unpinned.length} places here have`} no map pin (no coordinates)</summary>
           <p className="muted small unpinned-why">This map needs an exact pin. Paste the place’s Google Maps link to add one.</p>
           <div className="unpinned-list">
             {unpinned.map((p) => (
@@ -394,7 +445,7 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
     return () => { live = false; };
   }, [place.id, ids, photosOn, backend]);
   const count = ids ? ids.split(',').length : 0;
-  const meta = placeMeta(place);
+  const cats = placeCats(place);
   const source = safeHttpUrl(place.website) ?? safeHttpUrl(place.source_url);
 
   const save = async (blob: Blob, sourceUrl: string | null) => {
@@ -454,7 +505,8 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
           )}
         </div>
       )}
-      <p className="detail-meta"><span>{meta.emoji}</span>{meta.label}{place.address ? ` · ${place.address}` : ''}</p>
+      <CatBadges cats={cats} />
+      {place.address && <p className="detail-meta">{place.address}</p>}
       {place.hours && <HoursBlock hours={place.hours} />}
       <div className="item-foot detail-links">
         <MapLinks p={place} />
@@ -714,10 +766,23 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   const { data, act, backend, toast } = useTrip();
   const [tried, setTried] = useState(false);
   const [f, setF] = useState({
-    name: initial.name ?? '', category: initial.category ?? ('other' as PlaceCategory), address: initial.address ?? '',
+    name: initial.name ?? '', address: initial.address ?? '',
     maps_url: initial.maps_url ?? '', notes: initial.notes ?? '', phone: initial.phone ? fmtPhone(initial.phone) : '',
-    website: initial.website ?? '', custom_emoji: initial.custom_emoji ?? '', custom_label: initial.custom_label ?? '',
+    website: initial.website ?? '',
   });
+  // Categories (migration 018: several per place; before it, one). The first one is the main category,
+  // used for the map pin and when adding the place to the itinerary.
+  const multi = multiOn(backend.mode, data.places);
+  const [cats, setCats] = useState<PlaceCat[]>(() => (initial.category ? placeCats(initial as Place).map((c) => c.cat) : []));
+  const picked = (c: PlaceCat) => cats.some((x) => catKey(x) === catKey(c));
+  const toggleCat = (c: PlaceCat) => setCats(picked(c) ? cats.filter((x) => catKey(x) !== catKey(c)) : multi ? [...cats, c] : [c]);
+  const [newCustom, setNewCustom] = useState<{ emoji: string; label: string } | null>(null);
+  const addCustom = () => {
+    if (!newCustom || !validEmoji(newCustom.emoji) || !newCustom.label.trim()) return;
+    const c: PlaceCat = { id: 'custom', emoji: newCustom.emoji.trim(), label: newCustom.label.trim().slice(0, 40) };
+    if (!picked(c)) setCats(multi ? [...cats, c] : [c]);
+    setNewCustom(null);
+  };
   // Other locations (migration 015). `orig` is the link it was saved with, so an unchanged link keeps its pin.
   const branchesOn = backend.mode === 'demo' || data.places.some((p) => p.branches !== undefined) || initial.branches !== undefined;
   const [rows, setRows] = useState(() => (initial.branches ?? []).map((b) => ({ ...b, maps_url: b.maps_url ?? '', address: b.address ?? '', orig: b.maps_url ?? '' })));
@@ -728,22 +793,22 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   const extras = Boolean(data.placeExtras);
   const website = normalizeWebsite(f.website);
   const websiteOk = !f.website.trim() || Boolean(website);
-  const isCustom = f.category === 'custom';
   // Save stays tappable; if something needs fixing it says what, instead of a grey button with no reason.
   const problems = [
     !f.name.trim() && 'Add a name',
     !phoneOk && 'Check the phone number: digits only, e.g. +62 821 3573 2415',
     !websiteOk && 'Check the website, e.g. bendbali.com',
-    isCustom && !validEmoji(f.custom_emoji) && 'Pick an emoji for the category',
-    isCustom && !f.custom_label.trim() && 'Give the category a name',
+    cats.length === 0 && 'Pick at least one category',
+    newCustom && (newCustom.emoji.trim() || newCustom.label.trim()) && 'Tap Add to finish the custom category, or cancel it',
     usedRows.some((r) => !r.label.trim()) && 'Name each other location, e.g. Seseh',
   ].filter(Boolean) as string[];
-  // Custom categories already used in this trip, so they can be picked again with one tap.
+  // Custom categories already used in this trip (and any just added here), so they can be picked with one tap.
   const customs = useMemo(() => {
-    const seen = new Map<string, { emoji: string; label: string }>();
-    for (const p of data.places) if (p.category === 'custom' && p.custom_emoji && p.custom_label) seen.set(p.custom_label.trim().toLowerCase(), { emoji: p.custom_emoji, label: p.custom_label.trim() });
+    const seen = new Map<string, PlaceCat>();
+    for (const p of data.places) for (const c of placeCats(p)) if (c.cat.id === 'custom') seen.set(c.key, c.cat);
+    for (const c of cats) if (c.id === 'custom' && !seen.has(catKey(c))) seen.set(catKey(c), c);
     return [...seen.values()];
-  }, [data.places]);
+  }, [data.places, cats]);
   // The phone column arrives with migration 008 (inboxFiles is only loaded once it exists).
   const hasPhone = data.inboxFiles !== undefined || Boolean(initial.phone);
   const save = async () => {
@@ -752,6 +817,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       toast(problems[0]);
       return;
     }
+    const main = cats[0];
     let parsed = f.maps_url && f.maps_url !== initial.maps_url ? parseMapsUrl(f.maps_url) : null;
     if (parsed && parsed.lat == null && backend.mode === 'cloud') {
       const full = await resolveShortLink(f.maps_url.trim());
@@ -771,7 +837,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
         maps_url: safeHttpUrl(url) ?? null, address: r.address.trim() || null });
     }
     const row = {
-      ...(initial.id ? { id: initial.id } : {}), trip_id: data.trip.id, name: f.name.trim(), category: f.category,
+      ...(initial.id ? { id: initial.id } : {}), trip_id: data.trip.id, name: f.name.trim(), category: main.id,
       address: f.address.trim() || null, maps_url: f.maps_url.trim() || null, notes: f.notes.trim() || null,
       // A new link with coordinates moves the pin; one without (a search or place-ID link) keeps the old pin.
       lat: parsed?.lat != null ? parsed.lat : initial.lat ?? null, lng: parsed?.lat != null ? parsed.lng : initial.lng ?? null,
@@ -783,7 +849,9 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       ...(website || initial.website ? { website } : {}),
       // Migration 015: only sent when there are locations, or to clear them.
       ...(branchesOn && (branches.length || initial.branches?.length) ? { branches } : {}),
-      ...(isCustom || initial.custom_emoji ? { custom_emoji: isCustom ? f.custom_emoji.trim() : null, custom_label: isCustom ? f.custom_label.trim() : null } : {}),
+      ...(main.id === 'custom' || initial.custom_emoji ? { custom_emoji: main.id === 'custom' ? main.emoji : null, custom_label: main.id === 'custom' ? main.label : null } : {}),
+      // Migration 018: the full list (the database keeps the main-category columns in step with its first entry).
+      ...(multi ? { categories: cats.map((c) => (c.id === 'custom' ? { id: c.id, emoji: c.emoji, label: c.label } : { id: c.id })) } : {}),
     };
     const ok = await act(async () => {
       const placeId = await backend.save('places', row);
@@ -805,37 +873,39 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
         <p className="field-hint from-post">From your inbox · check the details, then save</p>
       ))}
       <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus={!f.name} placeholder="e.g. La Brisa" /></Field>
-      <Field label="Category" group>
-        <div className="kind-picker">
-          {pickable(extras).map((c) => (
-            <button key={c} type="button" className={f.category === c ? 'on' : ''} onClick={() => setF({ ...f, category: c })}>
-              <span>{CATEGORY_META[c].emoji}</span>{CATEGORY_META[c].label}
+      <Field label={multi ? 'Categories' : 'Category'} group hint={multi ? (cats.length > 1 ? `Main: ${catInfo(cats[0]).label} (its map pin). Tap to add or remove; the first one picked is the main one.` : 'Tap every category that fits. The first one picked is the main one.') : undefined}>
+        <div className="kind-picker" role="group" aria-label="Categories">
+          {pickable(extras, multi).map((c) => (
+            <button key={c} type="button" className={picked({ id: c }) ? 'on' : ''} aria-pressed={picked({ id: c })} onClick={() => toggleCat({ id: c })}>
+              <span aria-hidden="true">{CATEGORY_META[c].emoji}</span>{CATEGORY_META[c].label}
             </button>
           ))}
           {extras && customs.map((c) => (
-            <button key={c.label} type="button" className={isCustom && f.custom_label.trim().toLowerCase() === c.label.toLowerCase() ? 'on' : ''}
-              onClick={() => setF({ ...f, category: 'custom', custom_emoji: c.emoji, custom_label: c.label })}>
-              <span>{c.emoji}</span>{c.label}
+            <button key={catKey(c)} type="button" className={picked(c) ? 'on' : ''} aria-pressed={picked(c)} onClick={() => toggleCat(c)}>
+              <span aria-hidden="true">{c.emoji}</span>{c.label}
             </button>
           ))}
           {extras && (
-            <button type="button" className={isCustom && !customs.some((c) => c.label.toLowerCase() === f.custom_label.trim().toLowerCase()) ? 'on' : ''}
-              onClick={() => setF({ ...f, category: 'custom', custom_emoji: '', custom_label: '' })}>
-              <span>＋</span>Custom
+            <button type="button" className={newCustom ? 'on' : ''} aria-expanded={Boolean(newCustom)} onClick={() => setNewCustom(newCustom ? null : { emoji: '', label: '' })}>
+              <span aria-hidden="true">＋</span>New custom
             </button>
           )}
         </div>
       </Field>
-      {isCustom && (
+      {newCustom && (
         <div className="custom-cat">
-          <Field label="Emoji" hint={tried && !validEmoji(f.custom_emoji) ? 'Pick an emoji' : undefined}>
-            <input className="emoji-input" value={f.custom_emoji} maxLength={16} onChange={(e) => setF({ ...f, custom_emoji: e.target.value.trim() })} placeholder="🎾" aria-describedby="quick-emoji" />
+          <Field label="Emoji" hint={tried && !validEmoji(newCustom.emoji) ? 'Pick an emoji' : undefined}>
+            <input className="emoji-input" value={newCustom.emoji} maxLength={16} onChange={(e) => setNewCustom({ ...newCustom, emoji: e.target.value.trim() })} placeholder="🎾" aria-describedby="quick-emoji" />
           </Field>
-          <Field label="Category name"><input value={f.custom_label} maxLength={40} onChange={(e) => setF({ ...f, custom_label: e.target.value })} placeholder="e.g. Padel" /></Field>
+          <Field label="Category name"><input value={newCustom.label} maxLength={40} onChange={(e) => setNewCustom({ ...newCustom, label: e.target.value })} placeholder="e.g. Padel" /></Field>
           <div className="quick-emoji" id="quick-emoji" role="group" aria-label="Quick emoji">
             {QUICK_EMOJI.map((e) => (
-              <button key={e} type="button" className={f.custom_emoji === e ? 'on' : ''} onClick={() => setF({ ...f, custom_emoji: e })} aria-label={`Use ${e}`}>{e}</button>
+              <button key={e} type="button" className={newCustom.emoji === e ? 'on' : ''} onClick={() => setNewCustom({ ...newCustom, emoji: e })} aria-label={`Use ${e}`}>{e}</button>
             ))}
+          </div>
+          <div className="btn-row">
+            <button type="button" className="btn btn-sm btn-primary" disabled={!validEmoji(newCustom.emoji) || !newCustom.label.trim()} onClick={addCustom}>Add category</button>
+            <button type="button" className="btn btn-sm" onClick={() => setNewCustom(null)}>Cancel</button>
           </div>
         </div>
       )}

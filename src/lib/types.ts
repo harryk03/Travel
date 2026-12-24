@@ -1,7 +1,14 @@
 export type Role = 'owner' | 'member';
 export type Status = 'confirmed' | 'tentative';
 export type ItemKind = 'flight' | 'stay' | 'activity' | 'event' | 'food' | 'transport' | 'other';
-export type PlaceCategory = 'gym' | 'cafe' | 'restaurant' | 'stay' | 'beach_club' | 'nightlife' | 'activity' | 'spa' | 'other' | 'custom';
+export type PlaceCategory = 'gym' | 'cafe' | 'restaurant' | 'stay' | 'beach_club' | 'nightlife' | 'activity' | 'spa' | 'wellness_club' | 'other' | 'custom';
+
+/** One category a place belongs to (migration 018). A custom one carries its own emoji and name. */
+export interface PlaceCat {
+  id: PlaceCategory;
+  emoji?: string;
+  label?: string;
+}
 export type Currency = 'AUD' | 'IDR';
 
 export interface Trip {
@@ -56,6 +63,9 @@ export interface Place {
   /** Migration 015: extra locations of the same place (e.g. a café with three spots). The address and pin above
    *  stay the main one. Undefined until the migration has run. */
   branches?: PlaceBranch[];
+  /** Migration 018: every category the place belongs to, main one first. Undefined until the migration has run;
+   *  category / custom_* above always match the first entry. */
+  categories?: PlaceCat[];
   /** Migration 017: opening hours, null when unknown. Undefined until the migration has run. */
   hours?: PlaceHours | null;
 }
@@ -227,18 +237,43 @@ export const CATEGORY_META: Record<PlaceCategory, { emoji: string; label: string
   activity: { emoji: '🌋', label: 'Activities', kind: 'activity' },
   gym: { emoji: '🏋️', label: 'Gyms', kind: 'activity' },
   spa: { emoji: '💆', label: 'Spas', kind: 'activity' },
+  wellness_club: { emoji: '🧖', label: 'Wellness clubs', kind: 'activity' },
   stay: { emoji: '🏨', label: 'Accommodation', kind: 'stay' },
   other: { emoji: '📍', label: 'Other', kind: 'other' },
   custom: { emoji: '⭐', label: 'Custom', kind: 'activity' },
 };
 
-/** Emoji, name and itinerary kind for a place, using its custom category when it has one. */
-export function placeMeta(p: Pick<Place, 'category' | 'custom_emoji' | 'custom_label'>): { emoji: string; label: string; kind: ItemKind } {
-  if (p.category === 'custom' && p.custom_emoji && p.custom_label) return { emoji: p.custom_emoji, label: p.custom_label, kind: 'activity' };
-  return CATEGORY_META[p.category] ?? CATEGORY_META.other;
+/** One category, ready to show: its filter key, emoji, name and itinerary kind. */
+export interface CatInfo { key: string; emoji: string; label: string; kind: ItemKind; cat: PlaceCat }
+
+/** Filter key: the built-in id, or "custom:<name>" for a custom category (names compared without case). */
+export function catKey(c: PlaceCat): string {
+  return c.id === 'custom' && c.label ? `custom:${c.label.trim().toLowerCase()}` : c.id;
 }
 
-/** Filter key for the category chips: a built-in category, or "custom:<name>" for each custom category. */
-export function placeGroup(p: Pick<Place, 'category' | 'custom_label'>): string {
-  return p.category === 'custom' && p.custom_label ? `custom:${p.custom_label.trim().toLowerCase()}` : p.category;
+export function catInfo(c: PlaceCat): CatInfo {
+  if (c.id === 'custom' && c.emoji && c.label) return { key: catKey(c), emoji: c.emoji, label: c.label.trim(), kind: 'activity', cat: c };
+  const m = CATEGORY_META[c.id] ?? CATEGORY_META.other;
+  return { key: catKey(c), ...m, cat: c };
+}
+
+type Catted = Pick<Place, 'category' | 'custom_emoji' | 'custom_label'> & { categories?: PlaceCat[] };
+
+/** Every category of a place, main one first: its list (migration 018), or else its single category. No repeats. */
+export function placeCats(p: Catted): CatInfo[] {
+  const list: PlaceCat[] = Array.isArray(p.categories) && p.categories.length
+    ? p.categories
+    : [p.category === 'custom' && p.custom_emoji && p.custom_label ? { id: 'custom', emoji: p.custom_emoji, label: p.custom_label } : { id: p.category }];
+  const seen = new Set<string>();
+  return list.map(catInfo).filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true)));
+}
+
+/** Emoji, name and itinerary kind for a place: its main category. */
+export function placeMeta(p: Catted): { emoji: string; label: string; kind: ItemKind } {
+  return placeCats(p)[0];
+}
+
+/** The filter keys of every category the place belongs to. */
+export function placeKeys(p: Catted): string[] {
+  return placeCats(p).map((c) => c.key);
 }

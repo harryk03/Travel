@@ -18,7 +18,7 @@
 const MAX_BODY = 16_384;
 const MAX_PHOTO_BODY = 900_000; // a photo (base64, up to ~700 KB) plus its thumbnail
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CATEGORIES = ['gym', 'cafe', 'restaurant', 'stay', 'beach_club', 'nightlife', 'activity', 'spa', 'other', 'custom'];
+const CATEGORIES = ['gym', 'cafe', 'restaurant', 'stay', 'beach_club', 'nightlife', 'activity', 'spa', 'wellness_club', 'other', 'custom'];
 
 const send = (res, status, body) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');

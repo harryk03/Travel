@@ -4,6 +4,7 @@ import { currentAndUpcomingStays, itemsInRange, newPosition, personalRange, swap
 import { directionsUrl, openInMapsUrl, parseMapsUrl, safeHttpUrl } from './maps';
 import { balances, equalShares, settleUp, sharesTotal, stillOwed } from './money';
 import { sampleTrip } from './sample';
+import { placeCats, placeKeys, placeMeta } from './types';
 import type { Expense, Item, Traveller, TripData } from './types';
 
 describe('parseMapsUrl', () => {
@@ -119,6 +120,33 @@ describe('who pays who', () => {
     expect(settleUp([villa, flight, pay('p2', 912, false)], 'AUD').some((p) => p.from === 'adem' || p.to === 'adem')).toBe(false);
     // A part payment leaves the rest on the same line.
     expect(settleUp([villa, flight, pay('p3', 500, false)], 'AUD').find((p) => p.from === 'adem' && p.to === 'harry')?.amount).toBe(412);
+  });
+});
+
+describe('place categories', () => {
+  const base = { category: 'other' as const, custom_emoji: null, custom_label: null };
+  it('falls back to the single category before migration 018', () => {
+    expect(placeKeys({ ...base, category: 'cafe' })).toEqual(['cafe']);
+    expect(placeKeys({ category: 'custom', custom_emoji: '🎾', custom_label: 'Padel ' })).toEqual(['custom:padel']);
+  });
+  it('uses the list, main first, without repeats', () => {
+    const p = { ...base, category: 'custom' as const, custom_emoji: '🎾', custom_label: 'Padel',
+      categories: [{ id: 'custom' as const, emoji: '🎾', label: 'Padel' }, { id: 'gym' as const }, { id: 'wellness_club' as const }, { id: 'gym' as const }] };
+    expect(placeKeys(p)).toEqual(['custom:padel', 'gym', 'wellness_club']);
+    expect(placeMeta(p)).toMatchObject({ emoji: '🎾', label: 'Padel' });
+    expect(placeCats(p).map((c) => c.label)).toEqual(['Padel', 'Gyms', 'Wellness clubs']);
+  });
+  it('filters with ANY of the picked categories, each place once; counts are memberships', () => {
+    const places = [
+      { ...base, id: 'analog', categories: [{ id: 'cafe' as const }, { id: 'restaurant' as const }] },
+      { ...base, id: 'warung', categories: [{ id: 'restaurant' as const }] },
+      { ...base, id: 'gym', categories: [{ id: 'gym' as const }] },
+    ];
+    const any = (keys: string[]) => places.filter((p) => placeKeys(p).some((k) => keys.includes(k))).map((p) => p.id);
+    expect(any(['cafe', 'restaurant'])).toEqual(['analog', 'warung']);
+    expect(any(['gym', 'cafe'])).toEqual(['analog', 'gym']);
+    const count = (k: string) => places.filter((p) => placeKeys(p).includes(k)).length;
+    expect([count('cafe'), count('restaurant'), count('gym')]).toEqual([1, 2, 1]);
   });
 });
 
