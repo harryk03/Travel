@@ -16,6 +16,8 @@ const pickable = (extras: boolean, multi: boolean) => CATS.filter((c) => (extras
 /** Several categories per place: on once migration 018 has run (or in the demo). */
 const multiOn = (mode: string, places: Place[]) => mode === 'demo' || places.some((p) => Array.isArray(p.categories));
 const FILTER_KEY = 'triphq-places-filters';
+/** Lower-case without accents, for search. */
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function savedFilters(): string[] {
   try { const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
 }
@@ -64,6 +66,10 @@ export function Places() {
   const [filters, setFiltersState] = useState<string[]>(savedFilters);
   const setFilters = (v: string[]) => { setFiltersState(v); try { localStorage.setItem(FILTER_KEY, JSON.stringify(v)); } catch { /* not saved */ } };
   const villasOn = filters.includes('villas');
+  // Name search: instant, ignores case and accents ("cafe" finds "Café"), on top of the category filters.
+  const [query, setQuery] = useState('');
+  const q = fold(query.trim());
+  const nameMatch = (name: string) => !q || fold(name).includes(q);
   const toggleFilter = (key: string) => {
     if (key === 'villas') return setFilters(villasOn ? [] : ['villas']);
     const rest = filters.filter((k) => k !== 'villas');
@@ -157,7 +163,9 @@ export function Places() {
   // "Villa stays": our booked stays from the itinerary (not saved places), as cards and as the only map pins.
   const villas = useMemo(() => data.items.filter((i) => i.kind === 'stay').sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)), [data.items]);
   const catFilters = activeFilters.filter((k) => k !== 'villas');
-  const shown = villasOn ? [] : catFilters.length === 0 ? data.places : data.places.filter((p) => placeKeys(p).some((k) => catFilters.includes(k)));
+  const inCats = villasOn ? [] : catFilters.length === 0 ? data.places : data.places.filter((p) => placeKeys(p).some((k) => catFilters.includes(k)));
+  const shown = inCats.filter((p) => nameMatch(p.name));
+  const shownVillas = villas.filter((v) => nameMatch(v.title));
 
   const fromLink = async () => {
     const url = extractUrl(paste);
@@ -187,21 +195,18 @@ export function Places() {
     <div className="page">
       <div className="page-head"><h1>Saved places</h1></div>
 
-      {!offline && (
-        <div className="card paste-card">
-          <form onSubmit={(e) => { e.preventDefault(); void fromLink(); }}>
-            <label className="field-label" htmlFor="paste">Paste a Google Maps link</label>
-            <div className="paste-row">
-              <input id="paste" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://maps.app.goo.gl/…" inputMode="url" />
-              <button className="btn btn-primary" disabled={!paste.trim() || busy}>{busy ? '…' : 'Add'}</button>
-            </div>
-          </form>
-          {hint && <p className="field-hint">{hint}</p>}
-          <button className="link-btn" onClick={() => setForm({ category: 'other' })}>or add a place manually</button>
-        </div>
-      )}
+      <div className="place-search" role="search">
+        <Icon name="search" size={18} />
+        <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setSelected(null); }} placeholder="Search places…"
+          aria-label="Search places by name" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="search"
+          onKeyDown={(e) => e.key === 'Escape' && setQuery('')} />
+        {query && <button type="button" className="icon-btn sm" aria-label="Clear search" onClick={() => setQuery('')}><Icon name="x" size={16} /></button>}
+      </div>
 
-      {inbox && (fresh.length > 0 || (showDismissed && dismissed.length > 0)) && (
+      {q && inbox && fresh.length > 0 && (
+        <p className="filter-note">Inbox ({fresh.length} new) is tucked away while you search · <button type="button" className="link-btn" onClick={() => setQuery('')}>Clear search</button></p>
+      )}
+      {!q && inbox && (fresh.length > 0 || (showDismissed && dismissed.length > 0)) && (
         <section className="inbox" aria-label="Inbox">
           <div className="section-head">
             <h2 className="section-title">Inbox</h2>
@@ -214,7 +219,7 @@ export function Places() {
           </div>
         </section>
       )}
-      {inbox && dismissed.length > 0 && (
+      {!q && inbox && dismissed.length > 0 && (
         <button className="link-btn inbox-toggle" onClick={() => setShowDismissed(!showDismissed)}>
           {showDismissed ? 'Hide dismissed' : `Show dismissed (${dismissed.length})`}
         </button>
@@ -236,19 +241,23 @@ export function Places() {
           </button>
         ))}
       </div>
-      {catFilters.length > 0 && (
-        <p className="filter-note">
-          {shown.length} {shown.length === 1 ? 'place' : 'places'} in {catFilters.length === 1 ? 'this category' : `any of these ${catFilters.length} categories`}
-          {' · '}<button type="button" className="link-btn" onClick={() => setFilters([])}>Clear filters</button>
+      {(catFilters.length > 0 || q) && !villasOn && (
+        <p className="filter-note" aria-live="polite">
+          {shown.length} {shown.length === 1 ? 'place' : 'places'}
+          {q ? ` matching “${query.trim()}”` : ''}
+          {catFilters.length > 0 ? ` in ${catFilters.length === 1 ? 'this category' : `any of these ${catFilters.length} categories`}` : ''}
+          {catFilters.length > 0 && <>{' · '}<button type="button" className="link-btn" onClick={() => setFilters([])}>Clear filters</button></>}
         </p>
       )}
 
       {view === 'map' ? (
-        <MapView places={shown} stays={villas} filterKeys={catFilters}
+        <MapView places={shown} stays={shownVillas} filterKeys={catFilters}
           selected={selected} onSelect={setSelected} onOpen={(p) => setDetailId(p.id)} onPin={offline ? undefined : setPinFor} thumbs={thumbs} />
+      ) : villasOn && q && shownVillas.length === 0 ? (
+        <Empty emoji="🔍" title={`No villa stays match “${query.trim()}”`}><button className="link-btn" onClick={() => setQuery('')}>Clear search</button></Empty>
       ) : villasOn ? (
         <div className="place-grid">
-          {villas.map((v) => (
+          {shownVillas.map((v) => (
             <div key={v.id} className="card place-card villa-card" role={offline ? undefined : 'button'} tabIndex={offline ? undefined : 0}
               onClick={offline ? undefined : () => editItem(v)} onKeyDown={(e) => !offline && e.key === 'Enter' && editItem(v)}>
               <span className="place-thumb emoji">{VILLA_EMOJI}</span>
@@ -264,11 +273,19 @@ export function Places() {
             </div>
           ))}
         </div>
+      ) : shown.length === 0 && q ? (
+        <Empty emoji="🔍" title={`No places match “${query.trim()}”`}>
+          <p className="muted small">{catFilters.length > 0 && inCats.length < data.places.length ? 'Only the selected categories were searched.' : 'Try part of the name, e.g. “bingin” or “cafe”.'}</p>
+          <div className="btn-row center">
+            <button className="btn btn-sm" onClick={() => setQuery('')}>Clear search</button>
+            {catFilters.length > 0 && <button className="btn btn-sm" onClick={() => setFilters([])}>Search all categories</button>}
+          </div>
+        </Empty>
       ) : shown.length === 0 && catFilters.length > 0 ? (
         <Empty emoji="📍" title="No places in these categories"><button className="link-btn" onClick={() => setFilters([])}>Show all places</button></Empty>
       ) : shown.length === 0 ? (
         <Empty emoji="📍" title="No places saved yet">
-          <p className="muted small">In Google Maps tap Share → Copy link, then paste it above.</p>
+          <p className="muted small">In Google Maps tap Share → Copy link, then paste it below.</p>
         </Empty>
       ) : (
         <div className="place-grid">
@@ -298,6 +315,21 @@ export function Places() {
           ))}
         </div>
       )}
+
+      {!offline && (
+        <div className="card paste-card paste-bottom">
+          <form onSubmit={(e) => { e.preventDefault(); void fromLink(); }}>
+            <label className="field-label" htmlFor="paste">Paste a Google Maps link</label>
+            <div className="paste-row">
+              <input id="paste" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://maps.app.goo.gl/…" inputMode="url" />
+              <button className="btn btn-primary" disabled={!paste.trim() || busy}>{busy ? '…' : 'Add'}</button>
+            </div>
+          </form>
+          {hint && <p className="field-hint">{hint}</p>}
+          <button className="link-btn" onClick={() => setForm({ category: 'other' })}>or add a place manually</button>
+        </div>
+      )}
+
 
       {pinFor && <PinSheet place={pinFor} onClose={() => setPinFor(null)} />}
       {detail && !form && !pinFor && (

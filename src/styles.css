@@ -628,3 +628,11 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .cat-badges.one-line { flex-wrap: nowrap; overflow: hidden; }
 .cat-badge.more { color: var(--muted); }
 .chips .chip.on { border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Places: search (top) and add-by-link (bottom) */
+.place-search { position: relative; display: flex; align-items: center; margin: 4px 0 16px; }
+.place-search > .i { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
+.place-search input { min-height: 48px; padding: 10px 44px 10px 42px; border-radius: 12px; background: var(--card); font-size: 16px; -webkit-appearance: none; appearance: none; }
+.place-search input::-webkit-search-cancel-button { display: none; }
+.place-search .icon-btn { position: absolute; right: 8px; }
+.paste-bottom { margin-top: 32px; }
+.btn-row.center { justify-content: center; }
