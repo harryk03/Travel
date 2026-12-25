@@ -636,3 +636,4 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .place-search .icon-btn { position: absolute; right: 8px; }
 .paste-bottom { margin-top: 32px; }
 .btn-row.center { justify-content: center; }
+.check.no-pin { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 14px; color: var(--text2); }

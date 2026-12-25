@@ -32,6 +32,8 @@ const hasPin = (x: { lat: number | null; lng: number | null }) => x.lat != null 
 const branchesOf = (p: Place): PlaceBranch[] => (Array.isArray(p.branches) ? p.branches : []);
 /** On the map at all: the main pin or any of its other locations. */
 const onMap = (p: Place) => hasPin(p) || branchesOf(p).some(hasPin);
+/** Belongs in the "no map pin" list: not on the map, and not marked as not needing a pin. */
+const needsPin = (p: Place) => !onMap(p) && !p.no_pin;
 /** "8–13 Dec" or "30 Dec – 2 Jan": short dates for a villa's map label. */
 function stayDates(i: Item): string {
   const d = (x: string, o: Intl.DateTimeFormatOptions) => fmtDay(x, o);
@@ -144,7 +146,7 @@ export function Places() {
     if (offline || backend.mode !== 'cloud') return;
     const todo = [
       ...data.items.filter((i) => i.kind === 'stay' && i.maps_url && i.lat == null).map((i) => ({ table: 'items' as const, row: i })),
-      ...data.places.filter((p) => p.maps_url && p.lat == null).map((p) => ({ table: 'places' as const, row: p })),
+      ...data.places.filter((p) => p.maps_url && p.lat == null && !p.no_pin).map((p) => ({ table: 'places' as const, row: p })),
     ].filter((x) => !tried.current.has(x.row.id)).slice(0, 12);
     if (!todo.length) return;
     todo.forEach((x) => tried.current.add(x.row.id));
@@ -377,7 +379,7 @@ function MapView({ places, stays, filterKeys = [], selected, onSelect, onOpen, o
     ...stays.filter(hasPin).map((i) => ({ id: `stay:${i.id}`, lat: i.lat!, lng: i.lng!, emoji: VILLA_EMOJI, key: true,
       label: `${i.location_name ? (i.location_name.split(',').pop() || i.location_name).trim() : i.title} · ${stayDates(i)}` })),
   ], [places, stays, filterKeys]);
-  const unpinned = places.filter((p) => !onMap(p));
+  const unpinned = places.filter(needsPin);
   const unpinnedStays = stays.filter((i) => !hasPin(i));
   const { editItem, offline } = useTrip();
   const place = places.find((p) => p.id === placeIdOf(selected));
@@ -560,7 +562,8 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
           ))}
         </div>
       )}
-      {!hasPin(place) && onPin && <p className="field-hint">Not on the map yet · <button className="link-btn" onClick={onPin}>Add pin</button></p>}
+      {!hasPin(place) && place.no_pin && <p className="field-hint">No map pin needed</p>}
+      {!hasPin(place) && !place.no_pin && onPin && <p className="field-hint">Not on the map yet · <button className="link-btn" onClick={onPin}>Add pin</button></p>}
       {place.notes && <div className="detail-notes">{place.notes}</div>}
       {place.helper_added && <div className="helper-meta">Added by Claude</div>}
     </Sheet>
@@ -843,6 +846,9 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   }, [data.places, cats]);
   // The phone column arrives with migration 008 (inboxFiles is only loaded once it exists).
   const hasPhone = data.inboxFiles !== undefined || Boolean(initial.phone);
+  // "Doesn't need a map pin" (migration 019): shown once the column exists, or in the demo.
+  const noPinOn = backend.mode === 'demo' || data.places.some((p) => typeof p.no_pin === 'boolean');
+  const [noPin, setNoPin] = useState(Boolean(initial.no_pin));
   const save = async () => {
     if (problems.length) {
       setTried(true);
@@ -882,6 +888,8 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       // Migration 015: only sent when there are locations, or to clear them.
       ...(branchesOn && (branches.length || initial.branches?.length) ? { branches } : {}),
       ...(main.id === 'custom' || initial.custom_emoji ? { custom_emoji: main.id === 'custom' ? main.emoji : null, custom_label: main.id === 'custom' ? main.label : null } : {}),
+      // Migration 019: only sent when it's on, or to turn it off.
+      ...(noPinOn && (noPin || initial.no_pin) ? { no_pin: noPin } : {}),
       // Migration 018: the full list (the database keeps the main-category columns in step with its first entry).
       ...(multi ? { categories: cats.map((c) => (c.id === 'custom' ? { id: c.id, emoji: c.emoji, label: c.label } : { id: c.id })) } : {}),
     };
@@ -944,6 +952,12 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       <Field label="Area or address (optional)"><input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="e.g. Canggu" /></Field>
       <Field label="Google Maps link (optional)"><input value={f.maps_url} onChange={(e) => setF({ ...f, maps_url: e.target.value })} inputMode="url" /></Field>
       {initial.lat != null && <p className="field-hint">Pin found: {initial.lat?.toFixed(5)}, {initial.lng?.toFixed(5)}</p>}
+      {noPinOn && initial.lat == null && (
+        <label className="check no-pin">
+          <input type="checkbox" checked={noPin} onChange={(e) => setNoPin(e.target.checked)} />
+          <span>Doesn’t need a map pin (e.g. comes to you)</span>
+        </label>
+      )}
       {branchesOn && (
         <div className="field branch-field">
           <span className="field-label">Other locations (optional)</span>

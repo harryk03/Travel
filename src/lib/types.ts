@@ -66,6 +66,8 @@ export interface Place {
   /** Migration 018: every category the place belongs to, main one first. Undefined until the migration has run;
    *  category / custom_* above always match the first entry. */
   categories?: PlaceCat[];
+  /** Migration 019: doesn't need a map pin (comes to you, or the spot isn't known). Kept out of the no-pin list. */
+  no_pin?: boolean;
   /** Migration 017: opening hours, null when unknown. Undefined until the migration has run. */
   hours?: PlaceHours | null;
 }
