@@ -27,7 +27,7 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
       <p>Anyone with this link can see dates, accommodation, the itinerary, times and statuses. It updates live.</p>
       <p className="muted small">Never shown: expenses, payments, private notes, booking references or anyone’s personal details.</p>
       {recsReady(backend.mode, data) && (
-        <p className="muted small">Just want to send food and place tips? <button className="link-btn" onClick={() => setRecs(true)}>Share recs instead</button>, a separate link with only the places you recommend.</p>
+        <p className="muted small">Just want to send food and place tips? <button className="link-btn" onClick={() => setRecs(true)}>Share recs instead</button>, a separate link with your recommended places first and no plans.</p>
       )}
       {trip.share_enabled ? (
         <>
@@ -56,7 +56,9 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
 export function RecsShareSheet({ onClose }: { onClose: () => void }) {
   const { data, isOwner, act, backend, toast } = useTrip();
   const { trip } = data;
-  const count = toRecs(data).places.length;
+  const all = toRecs(data).places;
+  const count = all.length;
+  const recCount = all.filter((p) => p.recommended).length;
   const token = trip.recs_token;
   const link = token ? recsUrl(token) : null;
   const on = trip.recs_enabled !== false && Boolean(link);
@@ -75,8 +77,8 @@ export function RecsShareSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <Sheet title="Share recs" onClose={onClose}>
-      <p>A page of the places you recommend, with your notes, what to get, opening hours and Google Maps links. Friends open it without an account.</p>
-      <p className="muted small">{count === 1 ? '1 place is' : `${count} places are`} on it. To add one, open the place, tap Edit and tick Recommend to friends. Never shown: villas, private notes, photos, plans or expenses.</p>
+      <p>A page with the places you recommend at the top, with your notes and what to get, then every other saved place. Each has opening hours and a Google Maps link. Friends open it without an account.</p>
+      <p className="muted small">{recCount === 1 ? '1 place is' : `${recCount} places are`} recommended, out of {count} on the page. To recommend one, open the place, tap Edit and tick Recommend to friends. Never shown: villas and stays, private notes, photos, plans or expenses.</p>
       {on && link ? (
         <>
           <div className="link-box"><code>{link}</code></div>

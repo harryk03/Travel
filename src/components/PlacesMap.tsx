@@ -15,6 +15,8 @@ export interface Pin {
   label: string;
   /** A main marker (our villas): bigger, always labelled, drawn on top. */
   key?: boolean;
+  /** Recs page: 'rec' for a recommended place (highlighted), 'plain' for any other saved place (toned down). */
+  tone?: 'rec' | 'plain';
 }
 
 const ML = maplibregl;
@@ -34,7 +36,7 @@ const styleUrl = (dark: boolean) => `https://tiles.openfreemap.org/styles/${dark
 function pinElement(p: Pin, on: boolean, onClick: () => void): HTMLElement {
   const el = document.createElement('button');
   el.type = 'button';
-  el.className = ['pin', on && 'on', p.key && 'key'].filter(Boolean).join(' ');
+  el.className = ['pin', on && 'on', p.key && 'key', p.tone].filter(Boolean).join(' ');
   el.setAttribute('aria-label', p.label);
   const dot = document.createElement('span');
   dot.className = 'pin-dot';
@@ -97,6 +99,7 @@ export default function PlacesMap({ pins, selected, onSelect, onLocateError }: {
       const el = pinElement(p, on, () => select.current(p.id));
       if (p.key) el.style.zIndex = on ? '4' : '3';
       else if (on) el.style.zIndex = '2';
+      else if (p.tone === 'rec') el.style.zIndex = '1';
       return new ML.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(m);
     });
     const key = pins.map((p) => p.id).sort().join(',');

@@ -1020,7 +1020,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
         <div className="recs-fields">
           <label className="check">
             <input type="checkbox" checked={rec.on} onChange={(e) => setRec({ ...rec, on: e.target.checked })} />
-            <span>Recommend to friends (shows on the recs link)</span>
+            <span>Recommend to friends (top of the recs link)</span>
           </label>
           {rec.on && (
             <>

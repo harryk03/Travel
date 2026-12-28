@@ -81,20 +81,26 @@ export function recsReady(mode: 'cloud' | 'demo', data: { trip: { recs_token?: s
 }
 
 /**
- * Client-side mirror of get_shared_recs() for demo mode only (and the in-app preview count).
- * Recommended places only, never stays, and only the whitelisted fields. Top picks first, then by name.
+ * Client-side mirror of get_shared_recs() for demo mode only (and the count in Share recs).
+ * Every saved place except stays: recommended ones first (top picks first), then the rest, by name.
+ * Only the whitelisted fields; the recs notes only on recommended places.
  */
 export function toRecs(data: TripData): SharedRecs {
   const { destination, is_example } = data.trip;
   const places = data.places
-    .filter((p) => p.recommended && !placeKeys(p).includes('stay'))
-    .sort((a, b) => Number(Boolean(b.rec_top)) - Number(Boolean(a.rec_top)) || a.name.localeCompare(b.name))
-    .map((p) => ({
-      id: p.id, name: p.name, category: p.category, custom_emoji: p.custom_emoji ?? null, custom_label: p.custom_label ?? null,
-      categories: p.categories, address: p.address, maps_url: p.maps_url, website: p.website ?? null,
-      lat: p.lat, lng: p.lng, hours: p.hours ?? null,
-      rec_top: Boolean(p.rec_top), rec_note: p.rec_note ?? null, rec_order: p.rec_order ?? null, rec_skip: p.rec_skip ?? null,
-    }));
+    .filter((p) => !placeKeys(p).includes('stay'))
+    .sort((a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended))
+      || Number(Boolean(b.recommended && b.rec_top)) - Number(Boolean(a.recommended && a.rec_top)) || a.name.localeCompare(b.name))
+    .map((p) => {
+      const rec = Boolean(p.recommended);
+      return {
+        id: p.id, name: p.name, category: p.category, custom_emoji: p.custom_emoji ?? null, custom_label: p.custom_label ?? null,
+        categories: p.categories, address: p.address, maps_url: p.maps_url, website: p.website ?? null,
+        lat: p.lat, lng: p.lng, hours: p.hours ?? null, recommended: rec,
+        rec_top: rec && Boolean(p.rec_top), rec_note: rec ? p.rec_note ?? null : null,
+        rec_order: rec ? p.rec_order ?? null : null, rec_skip: rec ? p.rec_skip ?? null : null,
+      };
+    });
   return { trip: { destination, is_example }, places };
 }
 

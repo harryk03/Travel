@@ -658,3 +658,21 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .rec-flag { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--accent); }
 .recs-fields { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 10px; background: var(--raised); }
 .check-row { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }
+/* Recs page: recommended pins stand out, other saved places are toned down (migration 021) */
+.pin.rec .pin-dot { background: var(--accent); border: 2px solid var(--card); box-shadow: 0 0 0 2px var(--accent), 0 1px 6px rgba(0, 0, 0, .3); }
+.pin.plain .pin-dot { width: 26px; height: 26px; margin: 3px; font-size: 13px; opacity: .8; filter: grayscale(.6); background: var(--raised); }
+.pin.plain.on .pin-dot { opacity: 1; filter: none; }
+.recs-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 8px 0 0; font-size: 13px; color: var(--text2); }
+.legend-dot { width: 12px; height: 12px; border-radius: 6px; display: inline-block; }
+.legend-dot.rec { background: var(--accent); box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--accent); }
+.legend-dot.plain { margin-left: 8px; background: var(--raised); border: 1px solid var(--line-strong); }
+.recs-section .chips { margin: 0; }
+.recs-section .place-search { margin: 0; }
+.saved-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.saved-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; }
+.saved-row + .saved-row { border-top: 1px solid var(--line); }
+.saved-emoji { font-size: 18px; text-align: center; }
+.saved-main { display: flex; flex-direction: column; min-width: 0; }
+.saved-name { font-size: 15px; font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-sub { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-map { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--accent); white-space: nowrap; }

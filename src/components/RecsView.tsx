@@ -44,16 +44,32 @@ export function RecsView({ token }: { token: string }) {
     document.title = where ? `${where} recs` : 'Recs';
   }, [where]);
 
+  // Recommended places last so their pins sit on top of the rest.
   const pins = useMemo<Pin[]>(() => (data?.places ?? []).filter((p) => p.lat != null && p.lng != null)
-    .map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name })), [data]);
+    .sort((a, b) => Number(Boolean(a.recommended)) - Number(Boolean(b.recommended)))
+    .map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name, tone: p.recommended ? 'rec' as const : 'plain' as const })), [data]);
+  const [cat, setCat] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
   if (state === 'missing' && !data) {
     return <div className="center-screen"><div className="card narrow"><h2>Link not available</h2><p className="muted">This recs link has been switched off or replaced. Ask for a new one.</p></div></div>;
   }
   if (!data) return <div className="center-screen"><div className="spinner" /></div>;
 
-  const top = data.places.filter((p) => p.rec_top);
-  const rest = data.places.filter((p) => !p.rec_top);
+  const recs = data.places.filter((p) => p.recommended);
+  const top = recs.filter((p) => p.rec_top);
+  const rest = recs.filter((p) => !p.rec_top);
+  const others = data.places.filter((p) => !p.recommended);
+  // Category chips for the other saved places, biggest first.
+  const groups = new Map<string, { emoji: string; label: string; count: number }>();
+  for (const p of others) for (const c of placeCats(p)) {
+    const g = groups.get(c.key) ?? { emoji: c.emoji, label: c.label, count: 0 };
+    g.count++;
+    groups.set(c.key, g);
+  }
+  const chips = [...groups.entries()].sort((a, b) => b[1].count - a[1].count);
+  const qq = fold(query.trim());
+  const shownOthers = others.filter((p) => (!cat || placeCats(p).some((c) => c.key === cat)) && (!qq || fold(p.name).includes(qq)));
   const picked = data.places.find((p) => p.id === selected);
   return (
     <div className="share-page">
@@ -67,24 +83,26 @@ export function RecsView({ token }: { token: string }) {
         {data.trip.is_example && <ExampleBanner />}
         <div className="recs-intro">
           <h1>{where ? `${where} recs` : 'Our recs'}</h1>
-          <p className="muted">Places we went to and would send a friend to, with what to order. Tap Map to open one in Google Maps.</p>
+          <p className="muted">Our favourites come first, with what to order. After them is everything else we saved for the trip. Tap Google Maps to open one.</p>
         </div>
         {data.places.length === 0 ? (
           <p className="muted">No recommendations yet. Check back soon.</p>
         ) : (
           <>
             <Segmented value={view} onChange={(v) => { setView(v); setSelected(null); }}
-              options={[{ value: 'list', label: `List ${data.places.length}` }, { value: 'map', label: 'Map' }]} />
+              options={[{ value: 'list', label: 'List' }, { value: 'map', label: 'Map' }]} />
             {view === 'map' ? (
               <div className={picked ? 'map-shell has-banner' : 'map-shell'}>
                 <Suspense fallback={<div className="map-wrap"><div className="map map-loading">Loading map…</div></div>}>
                   <PlacesMap pins={pins} selected={selected} onSelect={setSelected} />
                 </Suspense>
+                <p className="recs-legend"><span className="legend-dot rec" />Recommended {recs.length}<span className="legend-dot plain" />Also saved {others.length}</p>
                 {picked && (
                   <div className="map-banner recs-banner">
                     <span className="place-thumb large emoji">{placeMeta(picked).emoji}</span>
                     <div className="map-banner-main">
                       <div className="map-banner-title">{picked.name}{picked.rec_top ? ' ★' : ''}</div>
+                      <div className="map-banner-sub">{[picked.recommended ? (picked.rec_top ? 'Top pick' : 'Recommended') : 'Saved, not tried yet', shortArea(picked.address)].filter(Boolean).join(' · ')}</div>
                       {picked.rec_note && <div className="map-banner-note">{picked.rec_note}</div>}
                       <div className="map-banner-links"><RecLinks p={picked} /></div>
                     </div>
@@ -102,8 +120,27 @@ export function RecsView({ token }: { token: string }) {
                 )}
                 {rest.length > 0 && (
                   <section className="recs-section">
-                    {top.length > 0 && <h2 className="section-title">Also good</h2>}
+                    {top.length > 0 && <h2 className="section-title">Also recommended</h2>}
                     <div className="place-grid">{rest.map((p) => <RecCard key={p.id} p={p} />)}</div>
+                  </section>
+                )}
+                {others.length > 0 && (
+                  <section className="recs-section">
+                    <h2 className="section-title">Everything else we saved <span className="section-meta">{others.length}</span></h2>
+                    <p className="muted small">Places on our list that we haven’t tried or written up yet.</p>
+                    <div className="place-search" role="search">
+                      <Icon name="search" size={18} />
+                      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search places…" aria-label="Search saved places by name" autoComplete="off" />
+                    </div>
+                    <div className="chips" role="group" aria-label="Filter by category">
+                      <button className={!cat ? 'chip on' : 'chip'} aria-pressed={!cat} onClick={() => setCat(null)}>All {others.length}</button>
+                      {chips.map(([key, g]) => (
+                        <button key={key} className={cat === key ? 'chip on' : 'chip'} aria-pressed={cat === key} onClick={() => setCat(cat === key ? null : key)}>{g.emoji} {g.label} {g.count}</button>
+                      ))}
+                    </div>
+                    {shownOthers.length === 0 ? <p className="muted small">No saved places match.</p> : (
+                      <ul className="saved-list">{shownOthers.map((p) => <SavedRow key={p.id} p={p} />)}</ul>
+                    )}
                   </section>
                 )}
               </>
@@ -139,6 +176,25 @@ function RecCard({ p }: { p: SharedRec }) {
     </article>
   );
 }
+
+/** A saved place we haven't recommended: one compact row. */
+function SavedRow({ p }: { p: SharedRec }) {
+  const map = openInMapsUrl(p);
+  const area = shortArea(p.address);
+  return (
+    <li className="saved-row">
+      <span className="saved-emoji" aria-hidden="true">{placeMeta(p).emoji}</span>
+      <span className="saved-main">
+        <span className="saved-name">{p.name}</span>
+        <span className="saved-sub">{[placeCats(p).map((c) => c.label).join(', '), area].filter(Boolean).join(' · ')}</span>
+      </span>
+      {map && <a className="saved-map" href={map} target="_blank" rel="noreferrer" aria-label={`${p.name} in Google Maps`}><Icon name="map" size={16} />Maps</a>}
+    </li>
+  );
+}
+
+/** Lower-case without accents, for search. */
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 function RecLinks({ p }: { p: SharedRec }) {
   const map = openInMapsUrl(p);
