@@ -1,5 +1,6 @@
 import { addDays, dayRange, todayISO } from './dates';
-import type { Item, SharedItem, SharedTrip, Traveller, Trip, TripData } from './types';
+import type { Item, SharedItem, SharedRecs, SharedTrip, Traveller, Trip, TripData } from './types';
+import { placeKeys } from './types';
 
 type AnyItem = Item | SharedItem;
 
@@ -72,6 +73,29 @@ export function toShared(data: TripData): SharedTrip {
       lat: i.lat, lng: i.lng, notes: i.notes, position: i.position,
     })),
   };
+}
+
+/** True once migration 020 has run (or in the demo): places can be recommended and the trip has a recs link. */
+export function recsReady(mode: 'cloud' | 'demo', data: { trip: { recs_token?: string }; places: Array<{ recommended?: boolean }> }): boolean {
+  return mode === 'demo' || typeof data.trip.recs_token === 'string' || data.places.some((p) => typeof p.recommended === 'boolean');
+}
+
+/**
+ * Client-side mirror of get_shared_recs() for demo mode only (and the in-app preview count).
+ * Recommended places only, never stays, and only the whitelisted fields. Top picks first, then by name.
+ */
+export function toRecs(data: TripData): SharedRecs {
+  const { destination, is_example } = data.trip;
+  const places = data.places
+    .filter((p) => p.recommended && !placeKeys(p).includes('stay'))
+    .sort((a, b) => Number(Boolean(b.rec_top)) - Number(Boolean(a.rec_top)) || a.name.localeCompare(b.name))
+    .map((p) => ({
+      id: p.id, name: p.name, category: p.category, custom_emoji: p.custom_emoji ?? null, custom_label: p.custom_label ?? null,
+      categories: p.categories, address: p.address, maps_url: p.maps_url, website: p.website ?? null,
+      lat: p.lat, lng: p.lng, hours: p.hours ?? null,
+      rec_top: Boolean(p.rec_top), rec_note: p.rec_note ?? null, rec_order: p.rec_order ?? null, rec_skip: p.rec_skip ?? null,
+    }));
+  return { trip: { destination, is_example }, places };
 }
 
 /** A traveller's own dates, falling back to the trip's. */

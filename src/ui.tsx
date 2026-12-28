@@ -146,6 +146,10 @@ export async function copyText(text: string): Promise<boolean> {
 export function shareUrl(token: string): string {
   return `${location.origin}${location.pathname}#/s/${token}`;
 }
+/** The recs page for friends (migration 020): only recommended places, no account needed. */
+export function recsUrl(token: string): string {
+  return `${location.origin}${location.pathname}#/r/${token}`;
+}
 export function inviteUrl(code: string): string {
   return `${location.origin}${location.pathname}#/join/${code}`;
 }

@@ -637,3 +637,24 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .paste-bottom { margin-top: 32px; }
 .btn-row.center { justify-content: center; }
 .check.no-pin { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 14px; color: var(--text2); }
+
+/* Public recs page (migration 020) */
+.recs-main { max-width: 760px; }
+.recs-intro h1 { margin: 8px 0 4px; }
+.recs-intro p { margin: 0; }
+.recs-section { display: flex; flex-direction: column; gap: 12px; }
+.recs-section .section-title { margin: 0; }
+.rec-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 16px; }
+.rec-card .item-title { margin: 0; font-size: inherit; }
+.rec-card .hours-badge { font-size: 13px; }
+.rec-star { color: var(--accent); }
+.rec-note { margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--text); overflow-wrap: anywhere; }
+.rec-line { margin: 6px 0 0; font-size: 14px; line-height: 20px; color: var(--text2); overflow-wrap: anywhere; }
+.rec-label { display: inline-block; min-width: 34px; margin-right: 8px; font: 600 11px/18px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
+.rec-label.get { color: var(--pos); }
+.rec-label.skip { color: var(--neg); }
+.rec-card .item-foot { margin-top: 10px; }
+.recs-banner { grid-template-columns: 64px minmax(0, 1fr); }
+.rec-flag { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: var(--accent); }
+.recs-fields { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 10px; background: var(--raised); }
+.check-row { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }

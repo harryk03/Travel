@@ -1,4 +1,4 @@
-import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, SharedTrip, Trip, TripData, User } from './types';
+import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, SharedRecs, SharedTrip, Trip, TripData, User } from './types';
 
 export interface NewTrip {
   name: string;
@@ -58,6 +58,8 @@ export interface Backend {
   findPhoto(url: string): Promise<{ blob: Blob; source: string | null }>;
 
   getShared(token: string): Promise<SharedTrip | null>;
+  /** The public recs page (migration 020). Null when the link is off, replaced or unknown. */
+  getRecs(token: string): Promise<SharedRecs | null>;
 }
 
 /** Random v4 UUID from the browser's cryptographic generator (used for ids and share tokens). */

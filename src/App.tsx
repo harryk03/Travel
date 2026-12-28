@@ -6,6 +6,7 @@ import { ArrivalUpload, isBaliTrip, TripEssentials } from './components/Essentia
 import { OverviewBody } from './components/Overview';
 import { Places } from './components/Places';
 import { SettingsSheet, ShareSheet } from './components/Settings';
+import { RecsView } from './components/RecsView';
 import { ShareView } from './components/ShareView';
 import { AuthScreen, SetPasswordScreen, TripPicker } from './components/Welcome';
 import { backend, cache } from './lib/config';
@@ -36,6 +37,8 @@ export default function App() {
   const hash = useHash();
   const share = hash.match(/^#\/s\/([0-9a-f-]{36})/i);
   if (share) return <ShareView token={share[1]} />;
+  const recs = hash.match(/^#\/r\/([0-9a-f-]{36})/i);
+  if (recs) return <RecsView token={recs[1]} />;
   const join = hash.match(/^#\/join\/([a-z0-9]+)/i);
   return <Member joinCode={join ? join[1] : null} />;
 }

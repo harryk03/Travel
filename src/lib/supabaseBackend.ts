@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient, type User as SbUser } from '@supabase/supabase-js';
 import type { Backend, NewTrip } from './backend';
 import { uuid } from './backend';
-import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, SharedTrip, Trip, TripData, User } from './types';
+import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, SharedRecs, SharedTrip, Trip, TripData, User } from './types';
 
 function toUser(u: SbUser | null | undefined): User | null {
   if (!u) return null;
@@ -232,6 +232,9 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
 
     async getShared(token) {
       return (check(await sb.rpc('get_shared_trip', { p_token: token })) as SharedTrip | null) ?? null;
+    },
+    async getRecs(token) {
+      return (check(await sb.rpc('get_shared_recs', { p_token: token })) as SharedRecs | null) ?? null;
     },
   };
 }

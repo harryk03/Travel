@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { newInviteCode, uuid } from '../lib/backend';
 import { fmtDay } from '../lib/dates';
 import type { Traveller } from '../lib/types';
-import { copyText, Field, inviteUrl, Sheet, shareUrl, useTrip } from '../ui';
+import { recsReady, toRecs } from '../lib/itinerary';
+import { copyText, Field, inviteUrl, recsUrl, Sheet, shareUrl, useTrip } from '../ui';
 
 export function ShareSheet({ onClose }: { onClose: () => void }) {
   const { data, isOwner, act, backend, toast } = useTrip();
   const { trip } = data;
   const link = shareUrl(trip.share_token);
+  const [recs, setRecs] = useState(false);
+  if (recs) return <RecsShareSheet onClose={onClose} />;
   const share = async () => {
     if (navigator.share) {
       try {
@@ -23,6 +26,9 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Share with friends" onClose={onClose}>
       <p>Anyone with this link can see dates, accommodation, the itinerary, times and statuses. It updates live.</p>
       <p className="muted small">Never shown: expenses, payments, private notes, booking references or anyone’s personal details.</p>
+      {recsReady(backend.mode, data) && (
+        <p className="muted small">Just want to send food and place tips? <button className="link-btn" onClick={() => setRecs(true)}>Share recs instead</button>, a separate link with only the places you recommend.</p>
+      )}
       {trip.share_enabled ? (
         <>
           <div className="link-box"><code>{link}</code></div>
@@ -41,6 +47,56 @@ export function ShareSheet({ onClose }: { onClose: () => void }) {
             New link
           </button>
         </div>
+      )}
+    </Sheet>
+  );
+}
+
+/** The recs link for friends (migration 020): only places marked Recommend, with their recs notes. No account needed. */
+export function RecsShareSheet({ onClose }: { onClose: () => void }) {
+  const { data, isOwner, act, backend, toast } = useTrip();
+  const { trip } = data;
+  const count = toRecs(data).places.length;
+  const token = trip.recs_token;
+  const link = token ? recsUrl(token) : null;
+  const on = trip.recs_enabled !== false && Boolean(link);
+  const share = async () => {
+    if (!link) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `${trip.destination ?? 'Trip'} recs`, text: `My ${trip.destination ?? ''} recommendations`.replace('  ', ' '), url: link });
+        return;
+      } catch {
+        /* cancelled: fall through to copy */
+      }
+    }
+    if (await copyText(link)) toast('Link copied');
+  };
+  return (
+    <Sheet title="Share recs" onClose={onClose}>
+      <p>A page of the places you recommend, with your notes, what to get, opening hours and Google Maps links. Friends open it without an account.</p>
+      <p className="muted small">{count === 1 ? '1 place is' : `${count} places are`} on it. To add one, open the place, tap Edit and tick Recommend to friends. Never shown: villas, private notes, photos, plans or expenses.</p>
+      {on && link ? (
+        <>
+          <div className="link-box"><code>{link}</code></div>
+          <div className="btn-row">
+            <button className="btn btn-primary" onClick={share}>Share link</button>
+            <a className="btn" href={link} target="_blank" rel="noreferrer">Preview</a>
+          </div>
+        </>
+      ) : <p className="warn">The recs link is switched off.</p>}
+      {isOwner && token && (
+        <div className="btn-row">
+          <button className="btn" onClick={() => act(() => backend.updateTrip(trip.id, { recs_enabled: !on }), on ? 'Recs link off' : 'Recs link on')}>
+            {on ? 'Turn the link off' : 'Turn the link on'}
+          </button>
+          <button className="btn" onClick={() => confirm('Make a new recs link? The old one will stop working.') && act(() => backend.updateTrip(trip.id, { recs_token: uuid() }), 'New link created')}>
+            New link
+          </button>
+        </div>
+      )}
+      {isOwner && !token && backend.mode === 'demo' && (
+        <button className="btn" onClick={() => act(() => backend.updateTrip(trip.id, { recs_token: uuid(), recs_enabled: true }), 'Recs link on')}>Make a recs link</button>
       )}
     </Sheet>
   );

@@ -1,6 +1,6 @@
 import type { Backend, NewTrip } from './backend';
 import { uuid } from './backend';
-import { toShared } from './itinerary';
+import { toRecs, toShared } from './itinerary';
 import type { ArrivalCard, EditableTable, InboxFile, Member, PlacePhoto, Trip, TripData, User } from './types';
 
 /**
@@ -78,7 +78,7 @@ export function createLocalBackend(): Backend {
       const id = uuid();
       db.trips.push({
         id, name: t.name, destination: t.destination, start_date: t.start_date, end_date: t.end_date,
-        is_example: t.is_example ?? false, invite_code: uuid().slice(0, 10), share_token: uuid(), share_enabled: true,
+        is_example: t.is_example ?? false, invite_code: uuid().slice(0, 10), share_token: uuid(), share_enabled: true, recs_token: uuid(), recs_enabled: true,
       });
       db.members.push({ trip_id: id, user_id: USER.id, role: 'owner', display_name: t.display_name || USER.name });
       db.travellers.push({ id: uuid(), trip_id: id, name: t.display_name || USER.name, user_id: USER.id });
@@ -236,6 +236,13 @@ export function createLocalBackend(): Backend {
       const trip = db.trips.find((t) => t.share_token === token && t.share_enabled);
       if (!trip) return null;
       return toShared(await this.loadTrip(trip.id));
+    },
+
+    async getRecs(token) {
+      const db = load();
+      const trip = db.trips.find((t) => t.recs_token === token && t.recs_enabled !== false);
+      if (!trip) return null;
+      return toRecs(await this.loadTrip(trip.id));
     },
   };
 }

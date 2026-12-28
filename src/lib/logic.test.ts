@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tripPhase } from './dates';
-import { currentAndUpcomingStays, itemsInRange, newPosition, personalRange, swapWithNeighbour, toShared } from './itinerary';
+import { currentAndUpcomingStays, itemsInRange, newPosition, personalRange, swapWithNeighbour, toRecs, toShared } from './itinerary';
 import { directionsUrl, openInMapsUrl, parseMapsUrl, safeHttpUrl } from './maps';
 import { balances, equalShares, settleUp, sharesTotal, stillOwed } from './money';
 import { sampleTrip } from './sample';
@@ -171,6 +171,23 @@ describe('itinerary', () => {
     const shared = JSON.stringify(toShared(data));
     expect(shared).not.toMatch(/private_notes|booking_ref|EXAMPLE-ABC123|Gate code|invite|tok"|expense|amount/);
     expect(shared).toContain('Surf lesson');
+  });
+  it('recs page shows only recommended places, never stays, and none of the private fields', () => {
+    const s = sampleTrip('Me');
+    const base = { trip_id: s.trip.id, address: 'Jl. Test 1, Uluwatu', maps_url: null, lat: -8.8, lng: 115.1 };
+    const places = [
+      { ...base, id: 'a', name: 'Zed Cafe', category: 'cafe', notes: 'Gate code 1234', phone: '+62 811', recommended: true, rec_note: 'Great coffee' },
+      { ...base, id: 'b', name: 'Alpha Pasta', category: 'restaurant', notes: null, recommended: true, rec_top: true, rec_order: 'Ravioli' },
+      { ...base, id: 'c', name: 'Not Ticked', category: 'restaurant', notes: null, recommended: false },
+      { ...base, id: 'd', name: 'Our Villa', category: 'stay', notes: null, recommended: true },
+      { ...base, id: 'e', name: 'Villa Too', category: 'cafe', categories: [{ id: 'cafe' }, { id: 'stay' }], notes: null, recommended: true },
+    ] as never[];
+    const data: TripData = { ...s, places, members: [], trip: { ...s.trip, invite_code: 'code', share_token: 'tok', share_enabled: true, recs_token: 'rtok', recs_enabled: true } };
+    const recs = toRecs(data);
+    expect(recs.places.map((p) => p.name)).toEqual(['Alpha Pasta', 'Zed Cafe']);
+    const json = JSON.stringify(recs);
+    expect(json).not.toMatch(/Gate code|\+62|phone|notes"|invite|tok"|rtok|expense|start_date/);
+    expect(json).toContain('Great coffee');
   });
   it('finds current and upcoming stays (check-out day is not a night)', () => {
     const s = sampleTrip();

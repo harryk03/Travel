@@ -1,7 +1,7 @@
 import type { Backend } from './backend';
 import { createLocalBackend } from './localBackend';
 import { createSupabaseBackend } from './supabaseBackend';
-import type { SharedTrip, Trip, TripData } from './types';
+import type { SharedRecs, SharedTrip, Trip, TripData } from './types';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -35,6 +35,8 @@ export const cache = {
   trip: (id: string) => get<TripData>('trip:' + id),
   saveShared: (token: string, s: SharedTrip) => put('share:' + token, s),
   shared: (token: string) => get<SharedTrip>('share:' + token),
+  saveRecs: (token: string, r: SharedRecs) => put('recs:' + token, r),
+  recs: (token: string) => get<SharedRecs>('recs:' + token),
   lastTripId: () => get<string>('last-trip'),
   setLastTripId: (id: string | null) => put('last-trip', id),
   clearAll: () => {

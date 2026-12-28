@@ -8,6 +8,8 @@ import { CATEGORY_META, catInfo, catKey, placeCats, placeKeys, placeMeta, type C
 import { Empty, Field, Icon, Segmented, Sheet, useTrip } from '../ui';
 import type { Pin } from './PlacesMap';
 import { BookingLinks, MapLinks } from './ItemCard';
+import { RecsShareSheet } from './Settings';
+import { recsReady } from '../lib/itinerary';
 
 // Built-in categories you can pick (custom ones come from your own places). Spa needs migration 010;
 // Wellness club needs migration 018 (several categories per place).
@@ -78,6 +80,7 @@ export function Places() {
     setFilters(rest.includes(key) ? rest.filter((k) => k !== key) : [...rest, key]);
   };
   const [paste, setPaste] = useState('');
+  const [recsOpen, setRecsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState('');
   const [form, setForm] = useState<Partial<Place> | null>(null);
@@ -195,7 +198,12 @@ export function Places() {
 
   return (
     <div className="page">
-      <div className="page-head"><h1>Saved places</h1></div>
+      <div className="page-head">
+        <h1>Saved places</h1>
+        {recsReady(backend.mode, data) && (
+          <button className="btn btn-ghost" onClick={() => setRecsOpen(true)}><Icon name="share" size={16} />Share recs</button>
+        )}
+      </div>
 
       <div className="place-search" role="search">
         <Icon name="search" size={18} />
@@ -301,6 +309,7 @@ export function Places() {
                 {(p.address || branchesOf(p).length > 0) && (
                   <div className="item-sub">{branchesOf(p).length > 0 ? `${branchesOf(p).length + 1} locations · ${[shortArea(p.address) || 'Main', ...branchesOf(p).map((b) => b.label)].join(', ')}` : p.address}</div>
                 )}
+                {p.recommended && <div className="rec-flag">★ {p.rec_top ? 'Top pick' : 'Recommended'}</div>}
                 {p.notes && <div className="item-notes">{p.notes}</div>}
                 {p.helper_added && <div className="helper-meta">Added by Claude</div>}
                 <div className="item-foot" onClick={(e) => e.stopPropagation()}>
@@ -333,6 +342,7 @@ export function Places() {
       )}
 
 
+      {recsOpen && <RecsShareSheet onClose={() => setRecsOpen(false)} />}
       {pinFor && <PinSheet place={pinFor} onClose={() => setPinFor(null)} />}
       {detail && !form && !pinFor && (
         <PlaceDetail place={detail} onClose={() => setDetailId(null)}
@@ -347,7 +357,7 @@ export function Places() {
 }
 
 /** Every category of a place, as small labelled badges (main one first). */
-function CatBadges({ cats, max }: { cats: CatInfo[]; max?: number }) {
+export function CatBadges({ cats, max }: { cats: CatInfo[]; max?: number }) {
   const shown = max && cats.length > max ? cats.slice(0, max - 1) : cats;
   const more = cats.length - shown.length;
   return (
@@ -448,7 +458,7 @@ function MapView({ places, stays, filterKeys = [], selected, onSelect, onOpen, o
 }
 
 /** "Jl. Pantai Pererenan No.84, Pererenan (at Further hotel)" → "Pererenan": the last meaningful part of an address. */
-function shortArea(address?: string | null): string {
+export function shortArea(address?: string | null): string {
   if (!address) return '';
   const parts = address.split(',').map((x) => x.replace(/\(.*?\)/g, '').trim()).filter((x) => x && !/^\d{5}$/.test(x) && !/^(bali|indonesia|badung|kabupaten|kec\.|kuta (utara|selatan)$)/i.test(x));
   const area = parts.find((x, i) => i > 0 && !/^(jl|jalan|gg|gang)\b/i.test(x)) ?? parts[0] ?? '';
@@ -565,6 +575,14 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
       {!hasPin(place) && place.no_pin && <p className="field-hint">No map pin needed</p>}
       {!hasPin(place) && !place.no_pin && onPin && <p className="field-hint">Not on the map yet · <button className="link-btn" onClick={onPin}>Add pin</button></p>}
       {place.notes && <div className="detail-notes">{place.notes}</div>}
+      {place.recommended && (
+        <div className="recs-fields">
+          <span className="rec-flag">★ {place.rec_top ? 'Top pick' : 'Recommended'} · on the recs link</span>
+          {place.rec_note && <p className="rec-note">{place.rec_note}</p>}
+          {place.rec_order && <p className="rec-line"><span className="rec-label get">Get</span>{place.rec_order}</p>}
+          {place.rec_skip && <p className="rec-line"><span className="rec-label skip">Skip</span>{place.rec_skip}</p>}
+        </div>
+      )}
       {place.helper_added && <div className="helper-meta">Added by Claude</div>}
     </Sheet>
   );
@@ -849,6 +867,11 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   // "Doesn't need a map pin" (migration 019): shown once the column exists, or in the demo.
   const noPinOn = backend.mode === 'demo' || data.places.some((p) => typeof p.no_pin === 'boolean');
   const [noPin, setNoPin] = useState(Boolean(initial.no_pin));
+  // Recommend to friends (migration 020): shown once the columns exist, or in the demo.
+  const recsOn = recsReady(backend.mode, data);
+  const [rec, setRec] = useState({ on: Boolean(initial.recommended), top: Boolean(initial.rec_top),
+    note: initial.rec_note ?? '', order: initial.rec_order ?? '', skip: initial.rec_skip ?? '' });
+  const isStay = cats.some((c) => c.id === 'stay');
   const save = async () => {
     if (problems.length) {
       setTried(true);
@@ -890,6 +913,11 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       ...(main.id === 'custom' || initial.custom_emoji ? { custom_emoji: main.id === 'custom' ? main.emoji : null, custom_label: main.id === 'custom' ? main.label : null } : {}),
       // Migration 019: only sent when it's on, or to turn it off.
       ...(noPinOn && (noPin || initial.no_pin) ? { no_pin: noPin } : {}),
+      // Migration 020: the recs page fields. A stay is never recommended (the database also keeps stays off the page).
+      ...(recsOn ? {
+        recommended: rec.on && !isStay, rec_top: rec.on && rec.top && !isStay,
+        rec_note: rec.note.trim().slice(0, 1000) || null, rec_order: rec.order.trim().slice(0, 500) || null, rec_skip: rec.skip.trim().slice(0, 500) || null,
+      } : {}),
       // Migration 018: the full list (the database keeps the main-category columns in step with its first entry).
       ...(multi ? { categories: cats.map((c) => (c.id === 'custom' ? { id: c.id, emoji: c.emoji, label: c.label } : { id: c.id })) } : {}),
     };
@@ -987,7 +1015,27 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
           <input value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} inputMode="url" placeholder="e.g. bendbali.com" autoCapitalize="off" autoCorrect="off" />
         </Field>
       )}
-      <Field label="Notes (optional)"><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      <Field label="Notes (optional)" hint={recsOn ? 'Only the group sees these.' : undefined}><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      {recsOn && !isStay && (
+        <div className="recs-fields">
+          <label className="check">
+            <input type="checkbox" checked={rec.on} onChange={(e) => setRec({ ...rec, on: e.target.checked })} />
+            <span>Recommend to friends (shows on the recs link)</span>
+          </label>
+          {rec.on && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={rec.top} onChange={(e) => setRec({ ...rec, top: e.target.checked })} />
+                <span>Top pick</span>
+              </label>
+              <Field label="Why you liked it"><textarea rows={2} maxLength={1000} value={rec.note} onChange={(e) => setRec({ ...rec, note: e.target.value })} placeholder="e.g. Great service and a great vibe" /></Field>
+              <Field label="What to get (optional)"><input maxLength={500} value={rec.order} onChange={(e) => setRec({ ...rec, order: e.target.value })} placeholder="e.g. The burrata ravioli" /></Field>
+              <Field label="What to skip (optional)"><input maxLength={500} value={rec.skip} onChange={(e) => setRec({ ...rec, skip: e.target.value })} /></Field>
+              <span className="field-hint">Friends see the name, these notes, opening hours and a Google Maps link. Nothing else.</span>
+            </>
+          )}
+        </div>
+      )}
       {tried && problems.length > 0 && (
         <div className="form-problems" role="alert">
           <p>Before saving:</p>

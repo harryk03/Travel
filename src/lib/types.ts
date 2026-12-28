@@ -21,6 +21,9 @@ export interface Trip {
   invite_code: string;
   share_token: string;
   share_enabled: boolean;
+  /** Migration 020: the recs link for friends (separate from the itinerary share link). Undefined until it has run. */
+  recs_token?: string;
+  recs_enabled?: boolean;
 }
 
 export interface Member {
@@ -70,6 +73,15 @@ export interface Place {
   no_pin?: boolean;
   /** Migration 017: opening hours, null when unknown. Undefined until the migration has run. */
   hours?: PlaceHours | null;
+  /** Migration 020: shown on the public recs page, with the notes below. Undefined until the migration has run. */
+  recommended?: boolean;
+  rec_top?: boolean;
+  /** Why it's worth going (shown to friends; separate from the members-only notes). */
+  rec_note?: string | null;
+  /** What to order / do. */
+  rec_order?: string | null;
+  /** What to skip. */
+  rec_skip?: string | null;
 }
 
 /** Opening hours (migration 017). `days` is Monday first; each day is a list of [open, close] in "HH:MM",
@@ -211,6 +223,14 @@ export type SharedItem = Pick<Item, 'id' | 'day' | 'end_day' | 'kind' | 'title' 
 export interface SharedTrip {
   trip: Pick<Trip, 'name' | 'destination' | 'start_date' | 'end_date' | 'is_example'>;
   items: SharedItem[];
+}
+
+/** What friends see on the recs page. Mirrors get_shared_recs() in supabase/migrations/020_recs.sql. */
+export type SharedRec = Pick<Place, 'id' | 'name' | 'category' | 'custom_emoji' | 'custom_label' | 'categories' | 'address' |
+  'maps_url' | 'website' | 'lat' | 'lng' | 'hours' | 'rec_top' | 'rec_note' | 'rec_order' | 'rec_skip'>;
+export interface SharedRecs {
+  trip: Pick<Trip, 'destination' | 'is_example'>;
+  places: SharedRec[];
 }
 
 export type EditableTable = 'items' | 'places' | 'expenses' | 'travellers';
