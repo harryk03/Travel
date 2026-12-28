@@ -64,7 +64,8 @@ export function RecsShareSheet({ onClose }: { onClose: () => void }) {
     if (!link) return;
     if (navigator.share) {
       try {
-        await navigator.share({ title: `${trip.destination ?? 'Trip'} recs`, text: `My ${trip.destination ?? ''} recommendations`.replace('  ', ' '), url: link });
+        const where = trip.destination?.split(',')[0].trim();
+        await navigator.share({ title: where ? `${where} recs` : 'Recs', text: where ? `My ${where} recommendations` : 'My recommendations', url: link });
         return;
       } catch {
         /* cancelled: fall through to copy */

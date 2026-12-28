@@ -38,7 +38,8 @@ export function RecsView({ token }: { token: string }) {
     return () => document.removeEventListener('visibilitychange', onFocus);
   }, [refresh]);
 
-  const where = data?.trip.destination?.trim() || '';
+  // "Bali, Indonesia" reads as "Bali recs".
+  const where = data?.trip.destination?.split(',')[0].trim() || '';
   useEffect(() => {
     document.title = where ? `${where} recs` : 'Recs';
   }, [where]);
