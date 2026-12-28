@@ -676,3 +676,8 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .saved-name { font-size: 15px; font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-sub { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-map { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--accent); white-space: nowrap; }
+.saved-actions { display: inline-flex; align-items: center; gap: 12px; }
+.saved-note { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; text-decoration: none; padding: 0; }
+.friend-notes { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--raised); margin: 8px 0 12px; }
+.friend-note { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.friend-note-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }

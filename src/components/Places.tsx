@@ -81,6 +81,7 @@ export function Places() {
   };
   const [paste, setPaste] = useState('');
   const [recsOpen, setRecsOpen] = useState(false);
+  const friendCount = (id: string) => (data.friendNotes ?? []).filter((n) => n.place_id === id).length;
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState('');
   const [form, setForm] = useState<Partial<Place> | null>(null);
@@ -310,6 +311,7 @@ export function Places() {
                   <div className="item-sub">{branchesOf(p).length > 0 ? `${branchesOf(p).length + 1} locations · ${[shortArea(p.address) || 'Main', ...branchesOf(p).map((b) => b.label)].join(', ')}` : p.address}</div>
                 )}
                 {p.recommended && <div className="rec-flag">★ {p.rec_top ? 'Top pick' : 'Recommended'}</div>}
+                {friendCount(p.id) > 0 && <div className="rec-flag">💬 {friendCount(p.id) === 1 ? '1 note' : `${friendCount(p.id)} notes`} from friends</div>}
                 {p.notes && <div className="item-notes">{p.notes}</div>}
                 {p.helper_added && <div className="helper-meta">Added by Claude</div>}
                 <div className="item-foot" onClick={(e) => e.stopPropagation()}>
@@ -491,6 +493,8 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
   const count = ids ? ids.split(',').length : 0;
   const cats = placeCats(place);
   const source = safeHttpUrl(place.website) ?? safeHttpUrl(place.source_url);
+  // Notes friends left from the recs page (migration 022). Only the owner gets them.
+  const fromFriends = (data.friendNotes ?? []).filter((n) => n.place_id === place.id);
 
   const save = async (blob: Blob, sourceUrl: string | null) => {
     const [img, thumb] = await Promise.all([shrinkImage(blob), makeThumb(blob)]);
@@ -575,6 +579,20 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
       {!hasPin(place) && place.no_pin && <p className="field-hint">No map pin needed</p>}
       {!hasPin(place) && !place.no_pin && onPin && <p className="field-hint">Not on the map yet · <button className="link-btn" onClick={onPin}>Add pin</button></p>}
       {place.notes && <div className="detail-notes">{place.notes}</div>}
+      {fromFriends.length > 0 && (
+        <div className="friend-notes">
+          <span className="rec-flag">💬 From friends on the recs link · only you see these</span>
+          {fromFriends.map((n) => (
+            <div key={n.id}>
+              <div className="friend-note">{n.note}</div>
+              <div className="friend-note-meta">
+                <span>{n.author} · {fmtDay(n.created_at.slice(0, 10))}</span>
+                {!offline && <button className="link-btn" onClick={() => confirm('Delete this note?') && void act(() => backend.removeFriendNote(n.id), 'Note deleted')}>Delete</button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {place.recommended && (
         <div className="recs-fields">
           <span className="rec-flag">★ {place.rec_top ? 'Top pick' : 'Recommended'} · on the recs link</span>

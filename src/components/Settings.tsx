@@ -79,6 +79,7 @@ export function RecsShareSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Share recs" onClose={onClose}>
       <p>A page with the places you recommend at the top, with your notes and what to get, then every other saved place. Each has opening hours and a Google Maps link. Friends open it without an account.</p>
       <p className="muted small">{recCount === 1 ? '1 place is' : `${recCount} places are`} recommended, out of {count} on the page. To recommend one, open the place, tap Edit and tick Recommend to friends. Never shown: villas and stays, private notes, photos, plans or expenses.</p>
+      <p className="muted small">Friends can tap Note on any place to tell you about it. Notes come only to the trip owner, on that place in Places, and never show on the page.</p>
       {on && link ? (
         <>
           <div className="link-box"><code>{link}</code></div>

@@ -85,7 +85,7 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       return check(await sb.rpc('join_trip', { p_code: code, p_display_name: displayName })) as string;
     },
     async loadTrip(id) {
-      const [trip, members, travellers, places, items, expenses, inbox, files, extras, photos] = await Promise.all([
+      const [trip, members, travellers, places, items, expenses, inbox, files, extras, photos, friendNotes] = await Promise.all([
         sb.from('trips').select('*').eq('id', id).single(),
         sb.from('trip_members').select('*').eq('trip_id', id),
         sb.from('travellers').select('*').eq('trip_id', id).order('created_at'),
@@ -96,6 +96,7 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
         sb.from('inbox_files').select('id,inbox_id,mime').eq('trip_id', id).order('created_at'),
         sb.from('places').select('website').eq('trip_id', id).limit(1),
         sb.from('place_photos').select('id,place_id,mime,thumb').eq('trip_id', id).order('created_at'),
+        sb.from('friend_notes').select('id,place_id,author,note,created_at').eq('trip_id', id).order('created_at', { ascending: false }),
       ]);
       return {
         trip: check(trip),
@@ -112,6 +113,8 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
         placeExtras: !extras.error,
         // Missing until migration 012 has run.
         placePhotos: photos.error ? undefined : (photos.data as TripData['placePhotos']),
+        // Missing until migration 022 has run. Only the owner gets any rows back.
+        friendNotes: friendNotes.error ? undefined : (friendNotes.data as TripData['friendNotes']),
       } as TripData;
     },
     subscribe(tripId, onChange) {
@@ -232,6 +235,12 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
 
     async getShared(token) {
       return (check(await sb.rpc('get_shared_trip', { p_token: token })) as SharedTrip | null) ?? null;
+    },
+    async addFriendNote(token, placeId, author, note) {
+      check(await sb.rpc('add_friend_note', { p_token: token, p_place: placeId, p_author: author, p_note: note }));
+    },
+    async removeFriendNote(id) {
+      check(await sb.from('friend_notes').delete().eq('id', id));
     },
     async getRecs(token) {
       return (check(await sb.rpc('get_shared_recs', { p_token: token })) as SharedRecs | null) ?? null;

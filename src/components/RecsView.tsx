@@ -3,7 +3,7 @@ import { backend, cache } from '../lib/config';
 import { openState } from '../lib/hours';
 import { openInMapsUrl, safeHttpUrl } from '../lib/maps';
 import { placeCats, placeMeta, type SharedRec, type SharedRecs } from '../lib/types';
-import { ExampleBanner, Icon, Segmented } from '../ui';
+import { ExampleBanner, Field, Icon, Segmented, Sheet } from '../ui';
 import { CatBadges, shortArea } from './Places';
 import type { Pin } from './PlacesMap';
 
@@ -50,6 +50,7 @@ export function RecsView({ token }: { token: string }) {
     .map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name, tone: p.recommended ? 'rec' as const : 'plain' as const })), [data]);
   const [cat, setCat] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [noteFor, setNoteFor] = useState<SharedRec | null>(null);
 
   if (state === 'missing' && !data) {
     return <div className="center-screen"><div className="card narrow"><h2>Link not available</h2><p className="muted">This recs link has been switched off or replaced. Ask for a new one.</p></div></div>;
@@ -104,7 +105,7 @@ export function RecsView({ token }: { token: string }) {
                       <div className="map-banner-title">{picked.name}{picked.rec_top ? ' ★' : ''}</div>
                       <div className="map-banner-sub">{[picked.recommended ? (picked.rec_top ? 'Top pick' : 'Recommended') : 'Saved, not tried yet', shortArea(picked.address)].filter(Boolean).join(' · ')}</div>
                       {picked.rec_note && <div className="map-banner-note">{picked.rec_note}</div>}
-                      <div className="map-banner-links"><RecLinks p={picked} /></div>
+                      <div className="map-banner-links"><RecLinks p={picked} /><button type="button" className="link-btn" onClick={() => setNoteFor(picked)}>Add a note</button></div>
                     </div>
                     <button type="button" className="map-banner-x" aria-label="Close" onClick={() => setSelected(null)}><Icon name="x" size={14} /></button>
                   </div>
@@ -115,19 +116,19 @@ export function RecsView({ token }: { token: string }) {
                 {top.length > 0 && (
                   <section className="recs-section">
                     <h2 className="section-title">Top picks</h2>
-                    <div className="place-grid">{top.map((p) => <RecCard key={p.id} p={p} />)}</div>
+                    <div className="place-grid">{top.map((p) => <RecCard key={p.id} p={p} onNote={() => setNoteFor(p)} />)}</div>
                   </section>
                 )}
                 {rest.length > 0 && (
                   <section className="recs-section">
                     {top.length > 0 && <h2 className="section-title">Also recommended</h2>}
-                    <div className="place-grid">{rest.map((p) => <RecCard key={p.id} p={p} />)}</div>
+                    <div className="place-grid">{rest.map((p) => <RecCard key={p.id} p={p} onNote={() => setNoteFor(p)} />)}</div>
                   </section>
                 )}
                 {others.length > 0 && (
                   <section className="recs-section">
                     <h2 className="section-title">Everything else we saved <span className="section-meta">{others.length}</span></h2>
-                    <p className="muted small">Places on our list that we haven’t tried or written up yet.</p>
+                    <p className="muted small">Places on our list that we haven’t tried or written up yet. Been to one? Tap Note to tell us about it.</p>
                     <div className="place-search" role="search">
                       <Icon name="search" size={18} />
                       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search places…" aria-label="Search saved places by name" autoComplete="off" />
@@ -139,7 +140,7 @@ export function RecsView({ token }: { token: string }) {
                       ))}
                     </div>
                     {shownOthers.length === 0 ? <p className="muted small">No saved places match.</p> : (
-                      <ul className="saved-list">{shownOthers.map((p) => <SavedRow key={p.id} p={p} />)}</ul>
+                      <ul className="saved-list">{shownOthers.map((p) => <SavedRow key={p.id} p={p} onNote={() => setNoteFor(p)} />)}</ul>
                     )}
                   </section>
                 )}
@@ -148,12 +149,13 @@ export function RecsView({ token }: { token: string }) {
           </>
         )}
         <p className="credit">Shared from Trip HQ</p>
+        {noteFor && <NoteSheet token={token} place={noteFor} onClose={() => setNoteFor(null)} />}
       </main>
     </div>
   );
 }
 
-function RecCard({ p }: { p: SharedRec }) {
+function RecCard({ p, onNote }: { p: SharedRec; onNote: () => void }) {
   const open = openState(p.hours, new Date());
   const area = shortArea(p.address);
   return (
@@ -171,14 +173,14 @@ function RecCard({ p }: { p: SharedRec }) {
         {p.rec_note && <p className="rec-note">{p.rec_note}</p>}
         {p.rec_order && <p className="rec-line"><span className="rec-label get">Get</span>{p.rec_order}</p>}
         {p.rec_skip && <p className="rec-line"><span className="rec-label skip">Skip</span>{p.rec_skip}</p>}
-        <div className="item-foot"><RecLinks p={p} /></div>
+        <div className="item-foot"><RecLinks p={p} /><button type="button" className="link-btn" onClick={onNote}>Add a note</button></div>
       </div>
     </article>
   );
 }
 
 /** A saved place we haven't recommended: one compact row. */
-function SavedRow({ p }: { p: SharedRec }) {
+function SavedRow({ p, onNote }: { p: SharedRec; onNote: () => void }) {
   const map = openInMapsUrl(p);
   const area = shortArea(p.address);
   return (
@@ -188,7 +190,10 @@ function SavedRow({ p }: { p: SharedRec }) {
         <span className="saved-name">{p.name}</span>
         <span className="saved-sub">{[placeCats(p).map((c) => c.label).join(', '), area].filter(Boolean).join(' · ')}</span>
       </span>
-      {map && <a className="saved-map" href={map} target="_blank" rel="noreferrer" aria-label={`${p.name} in Google Maps`}><Icon name="map" size={16} />Maps</a>}
+      <span className="saved-actions">
+        <button type="button" className="link-btn saved-note" onClick={onNote} aria-label={`Add a note about ${p.name}`}><Icon name="message" size={16} />Note</button>
+        {map && <a className="saved-map" href={map} target="_blank" rel="noreferrer" aria-label={`${p.name} in Google Maps`}><Icon name="map" size={16} />Maps</a>}
+      </span>
     </li>
   );
 }
@@ -204,5 +209,55 @@ function RecLinks({ p }: { p: SharedRec }) {
       {map && <a href={map} target="_blank" rel="noreferrer"><Icon name="map" size={16} />Google Maps</a>}
       {site && <a href={site} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Website</a>}
     </span>
+  );
+}
+
+const NAME_KEY = 'triphq-recs-name';
+
+/** A friend's note on a place. Goes only to the trip owner, never onto this page. */
+function NoteSheet({ token, place, onClose }: { token: string; place: SharedRec; onClose: () => void }) {
+  const [name, setName] = useState(() => {
+    try {
+      return localStorage.getItem(NAME_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [note, setNote] = useState('');
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  const [error, setError] = useState('');
+  const send = async () => {
+    if (!name.trim()) return setError('Add your name');
+    if (!note.trim()) return setError('Write a note');
+    setState('sending');
+    setError('');
+    try {
+      await backend.addFriendNote(token, place.id, name.trim(), note.trim());
+      try {
+        localStorage.setItem(NAME_KEY, name.trim());
+      } catch {
+        /* not saved */
+      }
+      setState('sent');
+    } catch (e) {
+      setState('idle');
+      setError(navigator.onLine ? (e as Error).message : 'You’re offline. Try again with signal.');
+    }
+  };
+  return (
+    <Sheet title={`Note on ${place.name}`} onClose={onClose}
+      footer={state === 'sent' ? <button className="btn btn-primary" onClick={onClose}>Done</button>
+        : <button className="btn btn-primary" disabled={state === 'sending'} onClick={() => void send()}>{state === 'sending' ? 'Sending…' : 'Send note'}</button>}>
+      {state === 'sent' ? (
+        <p>Thanks, your note’s been sent. It goes straight to whoever shared this page.</p>
+      ) : (
+        <>
+          <p className="muted small">Been here? Say what you thought, what to order or what to skip. Only whoever shared this page sees your note. It isn’t posted on the page.</p>
+          <Field label="Your name"><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="given-name" /></Field>
+          <Field label="Your note"><textarea rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Get the tuna tostadas, skip the cocktails" /></Field>
+          {error && <p className="warn" role="alert">{error}</p>}
+        </>
+      )}
+    </Sheet>
   );
 }

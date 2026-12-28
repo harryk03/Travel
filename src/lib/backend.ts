@@ -60,6 +60,10 @@ export interface Backend {
   getShared(token: string): Promise<SharedTrip | null>;
   /** The public recs page (migration 020). Null when the link is off, replaced or unknown. */
   getRecs(token: string): Promise<SharedRecs | null>;
+  /** A friend's note on a place, from the recs page (migration 022). No account needed; only the owner can read it. */
+  addFriendNote(token: string, placeId: string, author: string, note: string): Promise<void>;
+  /** Owner only. */
+  removeFriendNote(id: string): Promise<void>;
 }
 
 /** Random v4 UUID from the browser's cryptographic generator (used for ids and share tokens). */

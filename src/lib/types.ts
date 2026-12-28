@@ -200,6 +200,15 @@ export interface InboxFile {
   data?: string;
 }
 
+/** A note a friend left on a place from the recs page (migration 022). Only the trip owner can read it. */
+export interface FriendNote {
+  id: string;
+  place_id: string;
+  author: string;
+  note: string;
+  created_at: string;
+}
+
 export interface TripData {
   trip: Trip;
   members: Member[];
@@ -215,6 +224,8 @@ export interface TripData {
   placeExtras?: boolean;
   /** Photo thumbnails per place. Undefined until migration 012 has run (hides the photo features). */
   placePhotos?: PlacePhoto[];
+  /** Notes friends left on the recs page. Owner only; undefined until migration 022 has run. */
+  friendNotes?: FriendNote[];
 }
 
 /** What external friends see. Mirrors get_shared_trip() in supabase/schema.sql. */

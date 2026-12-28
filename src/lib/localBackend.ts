@@ -238,6 +238,12 @@ export function createLocalBackend(): Backend {
       return toShared(await this.loadTrip(trip.id));
     },
 
+    async addFriendNote() {
+      throw new Error('Notes from friends work on the live app, not the demo');
+    },
+    async removeFriendNote() {
+      /* demo has no friend notes */
+    },
     async getRecs(token) {
       const db = load();
       const trip = db.trips.find((t) => t.recs_token === token && t.recs_enabled !== false);
