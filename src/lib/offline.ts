@@ -242,7 +242,7 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
   const html = await idx.clone().text();
   await app.put(abs('/index.html'), idx);
   appKeys.push(abs('/index.html'));
-  const extras = [...html.matchAll(/(?:href|src)="(\/[^"/][^"]*\.(?:png|webmanifest|svg|ico))"/g)].map((m) => m[1]);
+  const extras = [...html.matchAll(/(?:href|src)="(\/[^"/][^"]*\.(?:png|webmanifest|svg|ico|js))"/g)].map((m) => m[1]);
   const queue = [...assetRefs(html), ...extras];
   const seen = new Set<string>();
   while (queue.length) {
