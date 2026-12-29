@@ -1051,7 +1051,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
               <span>Recommend to friends (top of the recs link)</span>
             </label>
           )}
-          {!rec.hidden && !rec.on && <span className="field-hint">Shops and spas only go on the recs link when you recommend them.</span>}
+          {!rec.hidden && !rec.on && <span className="field-hint">Shops and spas only go on the recs link when you recommend them. Every place there needs a Google Maps link.</span>}
           {rec.on && !rec.hidden && (
             <>
               <label className="check">

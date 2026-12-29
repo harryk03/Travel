@@ -174,7 +174,7 @@ describe('itinerary', () => {
   });
   it('recs page lists recommended places first, then the rest, never stays, and none of the private fields', () => {
     const s = sampleTrip('Me');
-    const base = { trip_id: s.trip.id, address: 'Jl. Test 1, Uluwatu', maps_url: null, lat: -8.8, lng: 115.1 };
+    const base = { trip_id: s.trip.id, address: 'Jl. Test 1, Uluwatu', maps_url: 'https://maps.app.goo.gl/abc', lat: -8.8, lng: 115.1 };
     const places = [
       { ...base, id: 'a', name: 'Zed Cafe', category: 'cafe', notes: 'Gate code 1234', phone: '+62 811', recommended: true, rec_note: 'Great coffee' },
       { ...base, id: 'b', name: 'Alpha Pasta', category: 'restaurant', notes: null, recommended: true, rec_top: true, rec_order: 'Ravioli' },
@@ -185,6 +185,7 @@ describe('itinerary', () => {
       { ...base, id: 'g', name: 'Loved Spa', category: 'spa', notes: null, recommended: true },
       { ...base, id: 'h', name: 'A Shop', category: 'custom', custom_emoji: '🛍️', custom_label: 'Shopping', notes: null, recommended: false },
       { ...base, id: 'i', name: 'Hidden Cafe', category: 'cafe', notes: null, recommended: false, recs_hidden: true },
+      { ...base, id: 'j', name: 'No Maps Cafe', category: 'cafe', maps_url: null, notes: null, recommended: false },
     ] as never[];
     const data: TripData = { ...s, places, members: [], trip: { ...s.trip, invite_code: 'code', share_token: 'tok', share_enabled: true, recs_token: 'rtok', recs_enabled: true } };
     const recs = toRecs(data);

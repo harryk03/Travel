@@ -50,6 +50,7 @@ export function RecsView({ token }: { token: string }) {
     .sort((a, b) => Number(Boolean(a.recommended)) - Number(Boolean(b.recommended)))
     .map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, emoji: placeMeta(p).emoji, label: p.name, tone: p.recommended ? 'rec' as const : 'plain' as const })), [data, cat]);
   const [query, setQuery] = useState('');
+  const [area, setArea] = useState<string | null>(null);
   const [noteFor, setNoteFor] = useState<SharedRec | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -60,12 +61,17 @@ export function RecsView({ token }: { token: string }) {
 
   const qq = fold(query.trim());
   const match = (p: SharedRec) => (!cat || placeCats(p).some((c) => c.key === cat)) && (!qq || fold(p.name).includes(qq));
+  // The area filter is for the list only: the map already shows where things are.
+  const inArea = (p: SharedRec) => view !== 'list' || !area || areasOf(p).includes(area);
   const allRecs = data.places.filter((p) => p.recommended);
   const allOthers = data.places.filter((p) => !p.recommended);
-  const recs = allRecs.filter(match);
+  const recs = allRecs.filter((p) => match(p) && inArea(p));
   const top = recs.filter((p) => p.rec_top);
   const rest = recs.filter((p) => !p.rec_top);
-  const others = allOthers.filter(match);
+  const others = allOthers.filter((p) => match(p) && inArea(p));
+  const areaCounts = new Map<string, number>();
+  for (const p of data.places) for (const a of areasOf(p)) areaCounts.set(a, (areaCounts.get(a) ?? 0) + 1);
+  const areas = AREAS.filter((a) => areaCounts.has(a));
   // Category chips across every place on the page, biggest first.
   const groups = new Map<string, { emoji: string; label: string; count: number }>();
   for (const p of data.places) for (const c of placeCats(p)) {
@@ -135,8 +141,14 @@ export function RecsView({ token }: { token: string }) {
                   <Icon name="search" size={18} />
                   <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search places…" aria-label="Search places by name" autoComplete="off" />
                 </div>
+                <div className="chips area-chips" role="group" aria-label="Filter by area">
+                  <button className={!area ? 'chip on' : 'chip'} aria-pressed={!area} onClick={() => setArea(null)}>📍 All areas</button>
+                  {areas.map((a) => (
+                    <button key={a} className={area === a ? 'chip on' : 'chip'} aria-pressed={area === a} onClick={() => setArea(area === a ? null : a)}>{a} {areaCounts.get(a)}</button>
+                  ))}
+                </div>
                 {chipRow}
-                {recs.length === 0 && others.length === 0 && <p className="muted small">No places match. <button className="link-btn" onClick={() => { setCat(null); setQuery(''); }}>Show all</button></p>}
+                {recs.length === 0 && others.length === 0 && <p className="muted small">No places match. <button className="link-btn" onClick={() => { setCat(null); setQuery(''); setArea(null); }}>Show all</button></p>}
                 {top.length > 0 && (
                   <section className="recs-section">
                     <h2 className="section-title">Top picks</h2>
@@ -207,7 +219,7 @@ function SavedRow({ p, onOpen, onNote }: { p: SharedRec; onOpen: () => void; onN
       </span>
       <span className="saved-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="link-btn saved-note" onClick={onNote} aria-label={`Add a note about ${p.name}`}><Icon name="message" size={16} />Note</button>
-        {map && <a className="saved-map" href={map} target="_blank" rel="noreferrer" aria-label={`${p.name} in Google Maps`}><Icon name="map" size={16} />Maps</a>}
+        {map && <a className="saved-map" href={map} target="_blank" rel="noreferrer" aria-label={`${p.name} in Google Maps`}><Icon name="map" size={16} />Google Maps</a>}
       </span>
     </li>
   );
@@ -289,7 +301,11 @@ function RecDetail({ token, p, onClose, onNote }: { token: string; p: SharedRec;
   const branches = Array.isArray(p.branches) ? p.branches : [];
   return (
     <Sheet title={p.name} onClose={onClose}
-      footer={<><span className="spacer" /><button className="btn btn-primary" onClick={onNote}><Icon name="message" size={16} />Add a note</button></>}>
+      footer={<>
+        <button className="btn" onClick={onNote}><Icon name="message" size={16} />Add a note</button>
+        <span className="spacer" />
+        {openInMapsUrl(p) && <a className="btn btn-primary" href={openInMapsUrl(p)!} target="_blank" rel="noreferrer"><Icon name="map" size={16} />Open in Google Maps</a>}
+      </>}>
       {(photos === null || photos.length > 0) && (
         <div className="photo-strip">
           {photos === null ? <div className="photo-slot loading" /> : photos.map((ph) => (
@@ -337,7 +353,7 @@ function Guide({ recs, others, chips, onList, onMap }: { recs: number; others: n
       <ol>
         <li><strong>Recommended places come first.</strong> These {recs} are places we actually went to and loved. Each has why we liked it, what to get and what to skip. Top picks have a ★.</li>
         <li><strong>Everything else is saved, not tried yet.</strong> The other {others} are places on our list that we haven’t been to or written up.</li>
-        <li><strong>List</strong> shows them all. Filter by type{chips.length ? ` (${chips.join(', ')} and more)` : ''}, or search by name. Tap any place for photos, opening hours, other locations and a Google Maps link.</li>
+        <li><strong>List</strong> shows them all. Filter by area (Canggu, Uluwatu, Seminyak and so on) and by type{chips.length ? ` (${chips.join(', ')} and more)` : ''}, or search by name. Tap any place for photos, opening hours and other locations. Every place has an Open in Google Maps button for directions.</li>
         <li><strong>Map</strong> shows where everything is. <span className="guide-pin rec" /> Coloured pins are our recommendations. <span className="guide-pin plain" /> Grey pins are saved but not tried. Tap a pin, then tap its card for details.</li>
         <li><strong>Been somewhere?</strong> If you go to a place we haven’t recommended, or you disagree with us, tap <strong>Add a note</strong> on it and tell us what you thought. Only we see your note, and it helps us keep this list good.</li>
       </ol>
@@ -347,4 +363,44 @@ function Guide({ recs, others, chips, onList, onMap }: { recs: number; others: n
       </div>
     </section>
   );
+}
+
+/** Areas for the list filter, in order. A place counts in every area it has a location in. */
+const AREAS = ['Uluwatu & Bukit', 'Nusa Dua', 'Kuta', 'Seminyak', 'Canggu', 'Pererenan & Seseh', 'Tabanan', 'Ubud', 'Other'];
+
+/** Which area a pin is in, roughly, by where it sits on the map. */
+function areaAt(lat: number, lng: number): string {
+  if (lat > -8.56) return 'Ubud';
+  if (lat < -8.76) return lng > 115.2 ? 'Nusa Dua' : 'Uluwatu & Bukit';
+  if (lat < -8.7) return 'Kuta';
+  if (lat < -8.668) return 'Seminyak';
+  if (lng < 115.105) return 'Tabanan';
+  if (lng < 115.128) return 'Pererenan & Seseh';
+  return 'Canggu';
+}
+
+/** An area from words in an address or label, for a location with no pin. */
+function areaFromText(t: string): string | null {
+  const s = t.toLowerCase();
+  if (/uluwatu|pecatu|bingin|ungasan|padang|jimbaran|melasti|balangan/.test(s)) return 'Uluwatu & Bukit';
+  if (/nusa dua/.test(s)) return 'Nusa Dua';
+  if (/seminyak|petitenget|kerobokan/.test(s)) return 'Seminyak';
+  if (/pererenan|seseh|cemagi|munggu/.test(s)) return 'Pererenan & Seseh';
+  if (/canggu|berawa|batu bolong|tibubeneng/.test(s)) return 'Canggu';
+  if (/kuta|legian/.test(s)) return 'Kuta';
+  if (/ubud/.test(s)) return 'Ubud';
+  if (/tabanan/.test(s)) return 'Tabanan';
+  return null;
+}
+
+function areasOf(p: SharedRec): string[] {
+  const out = new Set<string>();
+  const add = (lat: number | null | undefined, lng: number | null | undefined, text: string) => {
+    const a = lat != null && lng != null ? areaAt(lat, lng) : areaFromText(text);
+    if (a) out.add(a);
+  };
+  add(p.lat, p.lng, `${p.address ?? ''} ${p.name}`);
+  for (const b of Array.isArray(p.branches) ? p.branches : []) add(b.lat, b.lng, `${b.label} ${b.address ?? ''}`);
+  if (out.size === 0) out.add('Other');
+  return [...out];
 }

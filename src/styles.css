@@ -691,3 +691,6 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .guide-pin { display: inline-block; width: 12px; height: 12px; border-radius: 6px; vertical-align: -1px; margin: 0 2px; }
 .guide-pin.rec { background: var(--accent); box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--accent); }
 .guide-pin.plain { background: var(--raised); border: 1px solid var(--line-strong); }
+.area-chips { margin: 12px 0 0; }
+.area-chips + .chips { margin-top: 8px; }
+.sheet-foot a.btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }

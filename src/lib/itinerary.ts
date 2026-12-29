@@ -80,9 +80,14 @@ export function recsReady(mode: 'cloud' | 'demo', data: { trip: { recs_token?: s
   return mode === 'demo' || typeof data.trip.recs_token === 'string' || data.places.some((p) => typeof p.recommended === 'boolean');
 }
 
+/** True for a Google Maps link (migration 024: the recs page only lists places that have one). */
+export function isGoogleMaps(url: string | null | undefined): boolean {
+  return Boolean(url && /^https?:\/\/([a-z0-9-]+\.)*(google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|goo\.gl|maps\.app\.goo\.gl)/i.test(url));
+}
+
 /** Mirror of on_recs_page() (migration 023): never stays or hidden places; shops and spas only when recommended. */
 export function onRecsPage(p: Place): boolean {
-  if (p.recs_hidden || placeKeys(p).includes('stay')) return false;
+  if (p.recs_hidden || placeKeys(p).includes('stay') || !isGoogleMaps(p.maps_url)) return false;
   const shop = p.category === 'custom' && ['shopping', 'custom leather goods'].includes((p.custom_label ?? '').toLowerCase());
   return Boolean(p.recommended) || !(p.category === 'spa' || shop);
 }
