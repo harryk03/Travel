@@ -6,6 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-csp-worker.js?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Map as MLMap, Marker as MLMarker } from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
+import { styleUrl } from '../lib/mapStyle';
 
 export interface Pin {
   id: string;
@@ -30,7 +31,6 @@ function isDark(): boolean {
   if (forced) return forced === 'dark';
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
-const styleUrl = (dark: boolean) => `https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}`;
 
 /** Built with DOM nodes (not an HTML string) so place names can never inject markup. */
 function pinElement(p: Pin, on: boolean, onClick: () => void): HTMLElement {

@@ -2,9 +2,13 @@
 // - Pages: network first, but use the saved copy after a few seconds so weak signal doesn't leave a blank screen.
 // - /assets/*: Vite gives these unique names per build, so a saved copy is always right (cache first).
 // - Map: tiles are saved as you look at the map, so areas you've already viewed still show offline.
-const CACHE = 'trip-hq-v3';
+const CACHE = 'trip-hq-v3'; // unchanged so updating this file keeps what's saved
 const TILES = 'trip-hq-tiles-v1';
 const MAX_TILES = 1500;
+// "Download for offline" on the recs page saves into these (see src/lib/offline.ts). They're never trimmed
+// or cleared here, and they're kept across service worker updates.
+const OFFLINE_PREFIX = 'trip-hq-offline-';
+const OFFLINE_MAP = 'trip-hq-offline-map-v1';
 const TIMEOUT_MS = 3500;
 
 // Saves the page plus the scripts, styles and fonts it needs, so the app opens offline from the first visit.
@@ -34,7 +38,7 @@ self.addEventListener('activate', (e) => {
     // Only drop older saved copies once this version has its own page saved (else keep them as the offline fallback).
     if (await (await caches.open(CACHE)).match('/index.html')) {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE && k !== TILES).map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((k) => k !== CACHE && k !== TILES && !k.startsWith(OFFLINE_PREFIX)).map((k) => caches.delete(k)));
     }
     await self.clients.claim();
   })());
@@ -48,7 +52,8 @@ function withTimeout(p, ms) {
 }
 
 // Network first; if it fails or is slow, use a saved copy. A late network answer still refreshes the cache.
-function networkFirst(req, cacheName, key) {
+// preferCache: look there first for the saved copy (the downloaded map, so its style and tile list match its tiles).
+function networkFirst(req, cacheName, key, preferCache) {
   const net = fetch(req).then((res) => {
     if (res.ok) {
       const copy = res.clone();
@@ -57,7 +62,8 @@ function networkFirst(req, cacheName, key) {
     return res;
   });
   return withTimeout(net, TIMEOUT_MS).catch(async () => {
-    const hit = await caches.match(key, { ignoreVary: true });
+    const preferred = preferCache ? await (await caches.open(preferCache)).match(key, { ignoreVary: true }) : null;
+    const hit = preferred || await caches.match(key, { ignoreVary: true });
     return hit || net; // nothing saved: keep waiting for the network
   });
 }
@@ -89,7 +95,7 @@ self.addEventListener('fetch', (e) => {
   if (url.hostname === 'tiles.openfreemap.org') {
     // Tiles, map fonts and icons have file endings and versioned addresses; styles and tile lists can change in place.
     const fixed = !url.pathname.startsWith('/styles/') && /\.[a-z0-9]+$/i.test(url.pathname);
-    e.respondWith(fixed ? cacheFirst(req, TILES, true) : networkFirst(req, TILES, req.url));
+    e.respondWith(fixed ? cacheFirst(req, TILES, true) : networkFirst(req, TILES, req.url, OFFLINE_MAP));
     return;
   }
 

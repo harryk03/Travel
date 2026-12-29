@@ -696,3 +696,16 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .area-chips { margin: 12px 0 0; }
 .area-chips + .chips { margin-top: 8px; }
 .sheet-foot a.btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+
+/* Recs page: Download for offline, at the top of the Guide. */
+.offline-card { padding: 16px 20px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.offline-card h2 { margin: 0; font-size: 16px; }
+.offline-card p { margin: 0; }
+.offline-card .offline-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; }
+.offline-card .link-btn { align-self: flex-start; }
+.offline-card.done { border-color: var(--accent); }
+.offline-row { display: flex; gap: 12px; align-items: flex-start; }
+.offline-main { display: flex; flex-direction: column; gap: 6px; }
+.offline-tick { flex: none; width: 32px; height: 32px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.offline-bar { height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; }
+.offline-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s ease; }

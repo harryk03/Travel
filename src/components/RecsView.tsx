@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backend, cache } from '../lib/config';
 import { openState } from '../lib/hours';
 import { openInMapsUrl, safeHttpUrl } from '../lib/maps';
+import { checkRecs, downloadRecs, isStale, offlineSupported, readPhotos, readRecsData, savePhotos, saveRecsData, type PackStatus, type Progress } from '../lib/offline';
 import { placeCats, placeMeta, type SharedRec, type SharedRecs } from '../lib/types';
 import { ExampleBanner, Field, Icon, Segmented, Sheet } from '../ui';
 import { CatBadges, HoursBlock, shortArea } from './Places';
@@ -15,6 +16,8 @@ export function RecsView({ token }: { token: string }) {
   const [state, setState] = useState<'loading' | 'ok' | 'missing' | 'offline'>(data ? 'ok' : 'loading');
   const [view, setView] = useState<'guide' | 'list' | 'map'>('guide');
   const [selected, setSelected] = useState<string | null>(null);
+  // True once this visit has loaded the page with signal (not just the copy saved on this phone).
+  const [fresh, setFresh] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -25,11 +28,17 @@ export function RecsView({ token }: { token: string }) {
       }
       setData(d);
       cache.saveRecs(token, d);
+      void saveRecsData(token, d);
       setState('ok');
+      setFresh(true);
     } catch {
-      setState((s) => (s === 'ok' || cache.recs(token) ? 'offline' : 'missing'));
+      // No signal: use the copy saved on this phone (browser storage first, then the offline download).
+      const saved = cache.recs(token) ?? (await readRecsData(token))?.data ?? null;
+      if (saved) setData((d) => d ?? saved);
+      setState((s) => (s === 'ok' || saved ? 'offline' : 'missing'));
     }
   }, [token]);
+  const pack = useOfflinePack(token, data, fresh, state === 'offline');
 
   useEffect(() => {
     void refresh();
@@ -55,7 +64,9 @@ export function RecsView({ token }: { token: string }) {
   const [openId, setOpenId] = useState<string | null>(null);
 
   if (state === 'missing' && !data) {
-    return <div className="center-screen"><div className="card narrow"><h2>Link not available</h2><p className="muted">This recs link has been switched off or replaced. Ask for a new one.</p></div></div>;
+    return <div className="center-screen"><div className="card narrow">{navigator.onLine
+      ? <><h2>Link not available</h2><p className="muted">This recs link has been switched off or replaced. Ask for a new one.</p></>
+      : <><h2>No signal</h2><p className="muted">This page hasn’t been saved on this phone yet. Open it again with signal and tap Download for offline.</p></>}</div></div>;
   }
   if (!data) return <div className="center-screen"><div className="spinner" /></div>;
 
@@ -66,7 +77,9 @@ export function RecsView({ token }: { token: string }) {
   const shown = data.places.filter((p) => match(p) && inArea(p));
   const areaCounts = new Map<string, number>();
   for (const p of data.places) for (const a of areasOf(p)) areaCounts.set(a, (areaCounts.get(a) ?? 0) + 1);
-  const areas = AREAS.filter((a) => areaCounts.has(a));
+  // Areas with the most places first, so it's easy to see where most of the recs are. "Other" stays last.
+  const areas = AREAS.filter((a) => areaCounts.has(a))
+    .sort((a, b) => Number(a === 'Other') - Number(b === 'Other') || (areaCounts.get(b) ?? 0) - (areaCounts.get(a) ?? 0) || AREAS.indexOf(a) - AREAS.indexOf(b));
   // Category chips across every place on the page, biggest first.
   const groups = new Map<string, { emoji: string; label: string; count: number }>();
   for (const p of data.places) for (const c of placeCats(p)) {
@@ -101,7 +114,9 @@ export function RecsView({ token }: { token: string }) {
       <header className="share-head">
         <div className="share-head-inner">
           <span className="wordmark"><span className="mark"><Icon name="directions" size={12} /></span>Trip HQ</span>
-          <span className="live">{state === 'offline' ? 'Offline, showing the last loaded version' : 'Recommendations · read-only'}</span>
+          <span className="live">{state === 'offline'
+            ? (pack.status?.state === 'ok' ? 'No signal · using the copy saved on this phone' : 'No signal · showing the last loaded version')
+            : pack.status?.state === 'ok' && pack.st.kind === 'saved' ? 'Recommendations · saved for offline ✓' : 'Recommendations · read-only'}</span>
         </div>
       </header>
       <main className="share-main recs-main">
@@ -117,8 +132,11 @@ export function RecsView({ token }: { token: string }) {
             <Segmented value={view} onChange={(v) => { setView(v); setSelected(null); }}
               options={[{ value: 'guide', label: 'Guide' }, { value: 'list', label: 'List' }, { value: 'map', label: 'Map' }]} />
             {view === 'guide' ? (
-              <Guide chips={chips.slice(0, 4).map(([, g]) => `${g.emoji} ${g.label}`)}
-                onList={() => setView('list')} onMap={() => setView('map')} />
+              <>
+                <OfflineCard pack={pack} offline={state === 'offline'} />
+                <Guide chips={chips.slice(0, 4).map(([, g]) => `${g.emoji} ${g.label}`)}
+                  onList={() => setView('list')} onMap={() => setView('map')} />
+              </>
             ) : view === 'map' ? (
               <>
               {chipRow}
@@ -294,7 +312,17 @@ function RecDetail({ token, p, onClose, onNote }: { token: string; p: SharedRec;
   useEffect(() => {
     if (!p.photo_count) return;
     let live = true;
-    backend.getRecsPhotos(token, p.id).then((r) => live && setPhotos(r)).catch(() => live && setPhotos([]));
+    let gotNet = false;
+    // Show the copy saved on this phone straight away, then the live photos when there's signal (and save those).
+    void readPhotos(token, p.id).then((saved) => { if (live && !gotNet && saved?.length) setPhotos(saved); });
+    backend.getRecsPhotos(token, p.id).then((r) => {
+      gotNet = true;
+      if (live) setPhotos(r);
+      void savePhotos(token, p.id, r);
+    }).catch(async () => {
+      const saved = await readPhotos(token, p.id);
+      if (live) setPhotos((cur) => (cur && cur.length ? cur : saved ?? []));
+    });
     return () => { live = false; };
   }, [token, p.id, p.photo_count]);
   const branches = Array.isArray(p.branches) ? p.branches : [];
@@ -402,4 +430,116 @@ function areasOf(p: SharedRec): string[] {
   for (const b of Array.isArray(p.branches) ? p.branches : []) add(b.lat, b.lng, `${b.label} ${b.address ?? ''}`);
   if (out.size === 0) out.add('Other');
   return [...out];
+}
+
+/* ---------- Offline download ---------- */
+
+type PackUi =
+  | { kind: 'unsupported' }
+  | { kind: 'checking' }
+  | { kind: 'none' }
+  | { kind: 'saving'; progress: Progress; background: boolean }
+  | { kind: 'saved' }
+  | { kind: 'partial' }
+  | { kind: 'failed'; failed: number };
+
+interface Pack { st: PackUi; status: PackStatus | null; download: () => void }
+
+/** The offline copy of this page: what's saved, and the download. Re-checks on every visit, and when there's
+ *  signal and a copy was saved before, brings it up to date by itself (only fetching what changed). */
+function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, offline: boolean): Pack {
+  const [st, setSt] = useState<PackUi>(() => (offlineSupported() ? { kind: 'checking' } : { kind: 'unsupported' }));
+  const [status, setStatus] = useState<PackStatus | null>(null);
+  const busy = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
+  const run = useCallback(async (background: boolean) => {
+    const d = dataRef.current;
+    if (!d || busy.current || !offlineSupported()) return;
+    busy.current = true;
+    setSt({ kind: 'saving', progress: { done: 0, total: 0 }, background });
+    let failed = 0;
+    try {
+      const r = await downloadRecs(token, d, (id) => backend.getRecsPhotos(token, id), (progress) => setSt({ kind: 'saving', progress, background }));
+      failed = r.ok ? 0 : Math.max(1, r.failed);
+    } catch {
+      failed = 1;
+    }
+    // The tick only comes from reading back what's actually stored, never from the download finishing.
+    const s = await checkRecs(token, true);
+    setStatus(s);
+    setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed } : { kind: 'partial' });
+    busy.current = false;
+  }, [token]);
+
+  const checked = useRef(false);
+  useEffect(() => {
+    if (!offlineSupported() || checked.current || !(fresh || offline)) return;
+    checked.current = true;
+    void (async () => {
+      const s = await checkRecs(token);
+      setStatus(s);
+      setSt(s.state === 'none' ? { kind: 'none' } : s.state === 'ok' ? { kind: 'saved' } : { kind: 'partial' });
+      if (s.state !== 'none' && fresh && navigator.onLine && dataRef.current
+        && (s.state === 'partial' || (s.manifest && (await isStale(s.manifest, dataRef.current))))) void run(true);
+    })();
+  }, [token, fresh, offline, run]);
+
+  return { st, status, download: () => void run(false) };
+}
+
+function OfflineCard({ pack, offline }: { pack: Pack; offline: boolean }) {
+  const { st, status } = pack;
+  if (st.kind === 'unsupported') {
+    return <section className="card offline-card"><p className="muted small">This browser can’t save the page for offline use. Open the link in Safari or Chrome to save it.</p></section>;
+  }
+  const mb = status?.bytes ? Math.max(1, Math.round(status.bytes / 1e6)) : null;
+  const when = status?.savedAt ? new Date(status.savedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  if (st.kind === 'saved') {
+    return (
+      <section className="card offline-card done" aria-live="polite">
+        <div className="offline-row">
+          <span className="offline-tick" aria-hidden="true"><Icon name="check" size={20} /></span>
+          <div className="offline-main">
+            <h2>Saved for offline</h2>
+            <p className="muted small">Checked on this phone just now: all {status?.items ?? ''} parts are there{mb ? `, about ${mb} MB` : ''}. Saved {when}. The list, map, photos and hours open with no signal. Open this same link in this browser.</p>
+            <p className="muted small">{status?.persisted
+              ? 'Your browser has agreed to keep it.'
+              : 'Your browser may clear it if the phone runs low on space or the site goes unused for a while (on iPhone, open it about once a week). This page checks each time and says if anything’s gone.'}</p>
+          </div>
+        </div>
+        {!offline && <button className="link-btn" onClick={pack.download}>Download again</button>}
+      </section>
+    );
+  }
+  if (st.kind === 'saving') {
+    const { done, total } = st.progress;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    return (
+      <section className="card offline-card" aria-live="polite">
+        <h2>{st.background ? 'Updating your offline copy…' : 'Saving for offline…'}</h2>
+        <div className="offline-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={done}>
+          <span style={{ width: total ? `${pct}%` : '4%' }} />
+        </div>
+        <p className="muted small">{total ? `${done} of ${total} saved (${pct}%)` : 'Getting ready…'} Keep this page open until the tick shows.</p>
+      </section>
+    );
+  }
+  const title = st.kind === 'partial' ? 'Part of the offline copy is missing'
+    : st.kind === 'failed' ? 'The download didn’t finish' : 'Going somewhere with no signal?';
+  const text = st.kind === 'partial'
+    ? (offline ? 'Some of what was saved on this phone is gone. Download again next time you have signal.' : 'Some of what was saved on this phone is gone. Download again to put it back.')
+    : st.kind === 'failed'
+      ? `${st.failed > 1 ? `${st.failed} parts` : 'Part of it'} couldn’t be saved. Check your signal (Wi‑Fi is best) and try again.`
+      : 'Download this page while you have signal, Wi‑Fi is best. The list, the map of the area, photos and opening hours are saved on this phone, so the page opens even with no signal.';
+  return (
+    <section className="card offline-card">
+      <h2>{title}</h2>
+      <p className="muted small">{text}</p>
+      <button className="btn btn-primary offline-btn" disabled={offline || st.kind === 'checking'} onClick={pack.download}>
+        <Icon name="download" size={18} />{st.kind === 'none' || st.kind === 'checking' ? 'Download for offline' : 'Download again'}
+      </button>
+    </section>
+  );
 }
