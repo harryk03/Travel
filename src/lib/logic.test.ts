@@ -181,11 +181,15 @@ describe('itinerary', () => {
       { ...base, id: 'c', name: 'Not Ticked', category: 'restaurant', notes: null, recommended: false, rec_note: 'draft only' },
       { ...base, id: 'd', name: 'Our Villa', category: 'stay', notes: null, recommended: true },
       { ...base, id: 'e', name: 'Villa Too', category: 'cafe', categories: [{ id: 'cafe' }, { id: 'stay' }], notes: null, recommended: true },
+      { ...base, id: 'f', name: 'Some Spa', category: 'spa', notes: null, recommended: false },
+      { ...base, id: 'g', name: 'Loved Spa', category: 'spa', notes: null, recommended: true },
+      { ...base, id: 'h', name: 'A Shop', category: 'custom', custom_emoji: '🛍️', custom_label: 'Shopping', notes: null, recommended: false },
+      { ...base, id: 'i', name: 'Hidden Cafe', category: 'cafe', notes: null, recommended: false, recs_hidden: true },
     ] as never[];
     const data: TripData = { ...s, places, members: [], trip: { ...s.trip, invite_code: 'code', share_token: 'tok', share_enabled: true, recs_token: 'rtok', recs_enabled: true } };
     const recs = toRecs(data);
-    expect(recs.places.map((p) => p.name)).toEqual(['Alpha Pasta', 'Zed Cafe', 'Not Ticked']);
-    expect(recs.places.map((p) => p.recommended)).toEqual([true, true, false]);
+    expect(recs.places.map((p) => p.name)).toEqual(['Alpha Pasta', 'Loved Spa', 'Zed Cafe', 'Not Ticked']);
+    expect(recs.places.map((p) => p.recommended)).toEqual([true, true, true, false]);
     const json = JSON.stringify(recs);
     expect(json).not.toMatch(/Gate code|\+62|phone|notes"|invite|tok"|rtok|expense|start_date|draft only|Villa/);
     expect(json).toContain('Great coffee');
