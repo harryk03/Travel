@@ -5,10 +5,10 @@
 const CACHE = 'trip-hq-v3'; // unchanged so updating this file keeps what's saved
 const TILES = 'trip-hq-tiles-v1';
 const MAX_TILES = 1500;
-// "Download for offline" on the recs page saves into these (see src/lib/offline.ts). They're never trimmed
-// or cleared here, and they're kept across service worker updates.
-const OFFLINE_PREFIX = 'trip-hq-offline-';
-const OFFLINE_MAP = 'trip-hq-offline-map-v1';
+// "Download for offline" on the recs page saves into these (see src/lib/offline.ts, same names). They're never
+// trimmed, and they're kept across updates; older versions of them are cleared.
+const OFFLINE_MAP = 'trip-hq-offline-map-v2';
+const OFFLINE = ['trip-hq-offline-app-v2', 'trip-hq-offline-recs-v2', OFFLINE_MAP];
 const TIMEOUT_MS = 3500;
 
 // Saves the page plus the scripts, styles and fonts it needs, so the app opens offline from the first visit.
@@ -38,7 +38,7 @@ self.addEventListener('activate', (e) => {
     // Only drop older saved copies once this version has its own page saved (else keep them as the offline fallback).
     if (await (await caches.open(CACHE)).match('/index.html')) {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE && k !== TILES && !k.startsWith(OFFLINE_PREFIX)).map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((k) => k !== CACHE && k !== TILES && !OFFLINE.includes(k)).map((k) => caches.delete(k)));
     }
     await self.clients.claim();
   })());

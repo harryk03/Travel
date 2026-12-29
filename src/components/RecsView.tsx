@@ -1,8 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backend, cache } from '../lib/config';
 import { openState } from '../lib/hours';
 import { openInMapsUrl, safeHttpUrl } from '../lib/maps';
-import { checkRecs, downloadRecs, isStale, offlineSupported, readPhotos, readRecsData, savePhotos, saveRecsData, type PackStatus, type Progress } from '../lib/offline';
+import { checkRecs, downloadRecs, lastFailure, isStale, offlineSupported, readPhotos, readRecsData, savePhotos, saveRecsData, type PackStatus, type Progress } from '../lib/offline';
 import { placeCats, placeMeta, type SharedRec, type SharedRecs } from '../lib/types';
 import { ExampleBanner, Field, Icon, Segmented, Sheet } from '../ui';
 import { CatBadges, HoursBlock, shortArea } from './Places';
@@ -141,9 +141,11 @@ export function RecsView({ token }: { token: string }) {
               <>
               {chipRow}
               <div className={picked ? 'map-shell has-banner' : 'map-shell'}>
-                <Suspense fallback={<div className="map-wrap"><div className="map map-loading">Loading map…</div></div>}>
-                  <PlacesMap pins={pins} selected={selected} onSelect={setSelected} />
-                </Suspense>
+                <MapGuard>
+                  <Suspense fallback={<div className="map-wrap"><div className="map map-loading">Loading map…</div></div>}>
+                    <PlacesMap pins={pins} selected={selected} onSelect={setSelected} />
+                  </Suspense>
+                </MapGuard>
                 <p className="recs-legend"><span className="legend-dot rec" />Recommended<span className="legend-dot plain" />Noted, not tried yet</p>
                 {picked && (
                   <div className="map-banner recs-banner" role="button" tabIndex={0} onClick={() => setOpenId(picked.id)}
@@ -441,7 +443,7 @@ type PackUi =
   | { kind: 'saving'; progress: Progress; background: boolean }
   | { kind: 'saved' }
   | { kind: 'partial' }
-  | { kind: 'failed'; failed: number };
+  | { kind: 'failed'; failed: number; why: string };
 
 interface Pack { st: PackUi; status: PackStatus | null; download: () => void }
 
@@ -451,6 +453,7 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
   const [st, setSt] = useState<PackUi>(() => (offlineSupported() ? { kind: 'checking' } : { kind: 'unsupported' }));
   const [status, setStatus] = useState<PackStatus | null>(null);
   const busy = useRef(false);
+  const failReason = useRef('');
   const dataRef = useRef(data);
   dataRef.current = data;
 
@@ -460,16 +463,19 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
     busy.current = true;
     setSt({ kind: 'saving', progress: { done: 0, total: 0 }, background });
     let failed = 0;
+    failReason.current = '';
     try {
       const r = await downloadRecs(token, d, (id) => backend.getRecsPhotos(token, id), (progress) => setSt({ kind: 'saving', progress, background }));
       failed = r.ok ? 0 : Math.max(1, r.failed);
-    } catch {
+    } catch (e) {
       failed = 1;
+      if (!lastFailure()) console.warn('offline download', e);
+      failReason.current = `${(e as Error).message || e}`.slice(0, 160);
     }
     // The tick only comes from reading back what's actually stored, never from the download finishing.
     const s = await checkRecs(token, true);
     setStatus(s);
-    setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed } : { kind: 'partial' });
+    setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed, why: failReason.current || lastFailure() || (s.helper ? '' : 'offline helper not ready') } : { kind: 'partial' });
     busy.current = false;
   }, [token]);
 
@@ -537,9 +543,24 @@ function OfflineCard({ pack, offline }: { pack: Pack; offline: boolean }) {
     <section className="card offline-card">
       <h2>{title}</h2>
       <p className="muted small">{text}</p>
+      {st.kind === 'failed' && st.why && <p className="muted small offline-why">Details: {st.why}</p>}
       <button className="btn btn-primary offline-btn" disabled={offline || st.kind === 'checking'} onClick={pack.download}>
         <Icon name="download" size={18} />{st.kind === 'none' || st.kind === 'checking' ? 'Download for offline' : 'Download again'}
       </button>
     </section>
   );
+}
+
+/** Keeps the rest of the page working if the map can't load (no signal before it was ever opened, or a blocked map server). */
+class MapGuard extends Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (this.state.failed) {
+      return <div className="map-wrap"><div className="map map-loading">The map couldn’t load. {navigator.onLine ? 'Reload the page to try again.' : 'Try again with signal.'}</div></div>;
+    }
+    return this.props.children;
+  }
 }

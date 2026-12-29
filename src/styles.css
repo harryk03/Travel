@@ -709,3 +709,4 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .offline-tick { flex: none; width: 32px; height: 32px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
 .offline-bar { height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; }
 .offline-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s ease; }
+.offline-why { font-size: 12px; word-break: break-word; }

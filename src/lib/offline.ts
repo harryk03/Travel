@@ -6,9 +6,10 @@
 import { STYLE_URLS } from './mapStyle';
 import type { SharedRecs } from './types';
 
-export const OFFLINE_APP = 'trip-hq-offline-app-v1';
-export const OFFLINE_RECS = 'trip-hq-offline-recs-v1';
-export const OFFLINE_MAP = 'trip-hq-offline-map-v1';
+// Keep these names in step with public/sw.js, which keeps exactly these and clears older ones.
+export const OFFLINE_APP = 'trip-hq-offline-app-v2';
+export const OFFLINE_RECS = 'trip-hq-offline-recs-v2';
+export const OFFLINE_MAP = 'trip-hq-offline-map-v2';
 /** The service worker's browsing cache for map files (trimmed as you browse); downloaded copies are moved out of it. */
 const BROWSE_TILES = 'trip-hq-tiles-v1';
 const MAX_ZOOM = 14;
@@ -195,7 +196,10 @@ async function fetchOk(url: string, init?: RequestInit, emptyOk = false): Promis
       if (emptyOk) return null;
       throw new Error(`empty ${url}`);
     }
-    return new Response(body, { status: 200, headers: r.headers });
+    // Only the type is kept: the size and compression headers describe the network copy, not this one,
+    // and a wrong size would cut the saved file short.
+    const type = r.headers.get('content-type');
+    return new Response(body, { status: 200, headers: type ? { 'content-type': type } : {} });
   } finally {
     clearTimeout(t);
   }
@@ -216,11 +220,15 @@ const pointsOf = (data: SharedRecs) => data.places.flatMap((p) => [
 ]);
 
 export interface PackResult { ok: boolean; failed: number; error?: string }
+/** Short reason for the last failure, shown in small print to help when a download won't finish. */
+let lastError = '';
+export const lastFailure = () => lastError;
 
 /** Saves the page for offline. Items already saved and unchanged are kept, so a repeat run only fetches what's new. */
 export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (placeId: string) => Promise<Photo[]>,
   onProgress: (p: Progress) => void): Promise<PackResult> {
   if (!offlineSupported()) return { ok: false, failed: 0, error: 'unsupported' };
+  lastError = '';
   // Ask the browser to keep this site's storage, so it isn't cleared to free space.
   void requestPersist();
   const prev = await readManifest(token);
@@ -324,13 +332,13 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
         done++;
         onProgress({ done, total });
         return;
-      } catch {
-        /* retry once */
+      } catch (e) {
+        lastError = `${(e as Error).message || e}`.slice(0, 160);
       }
     }
     failed++;
   });
-  if (failed) return { ok: false, failed };
+  if (failed) return { ok: false, failed, error: lastError };
 
   // 3. The manifest goes last, so it only ever lists what's really saved.
   const manifest: Manifest = {
