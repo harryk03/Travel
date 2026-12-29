@@ -552,14 +552,18 @@ function OfflineCard({ pack, offline }: { pack: Pack; offline: boolean }) {
 }
 
 /** Keeps the rest of the page working if the map can't load (no signal before it was ever opened, or a blocked map server). */
-class MapGuard extends Component<{ children: React.ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
+class MapGuard extends Component<{ children: React.ReactNode }, { failed: string | null }> {
+  state = { failed: null as string | null };
+  static getDerivedStateFromError(e: unknown) {
+    return { failed: String((e as Error)?.message || e).slice(0, 140) };
   }
   render() {
     if (this.state.failed) {
-      return <div className="map-wrap"><div className="map map-loading">The map couldn’t load. {navigator.onLine ? 'Reload the page to try again.' : 'Try again with signal.'}</div></div>;
+      return (
+        <div className="map-wrap"><div className="map map-loading">
+          <span>The map couldn’t load. {navigator.onLine ? 'Reload the page to try again.' : 'Try again with signal.'}<br /><small className="muted">{this.state.failed}</small></span>
+        </div></div>
+      );
     }
     return this.props.children;
   }
