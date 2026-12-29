@@ -475,7 +475,7 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
     // The tick only comes from reading back what's actually stored, never from the download finishing.
     const s = await checkRecs(token, true);
     setStatus(s);
-    setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed, why: failReason.current || lastFailure() || (s.helper ? '' : 'offline helper not ready') } : { kind: 'partial' });
+    setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed, why: failReason.current || lastFailure() || (s.helper ? (s.missing ? `${s.missing} of ${s.items} parts didn’t check out` : '') : 'offline helper not ready') } : { kind: 'partial' });
     busy.current = false;
   }, [token]);
 

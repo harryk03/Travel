@@ -107,6 +107,7 @@ export function spriteUrls(style: StyleJson): string[] {
 export const offlineSupported = () =>
   typeof window !== 'undefined' && 'caches' in window && 'serviceWorker' in navigator && window.isSecureContext;
 
+/** One spelling per address (spaces in map font names become %20), as the browser stores it. */
 const abs = (p: string) => new URL(p, location.origin).href;
 const base = (token: string) => `/__offline/recs/${token}`;
 const dataKey = (token: string) => abs(`${base(token)}/data.json`);
@@ -268,9 +269,9 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
     const r = await fetchOk(url, { mode: 'cors' });
     const style = (await r!.clone().json()) as StyleJson;
     await map.put(url, r!);
-    mapKeys.push(url);
-    spriteUrls(style).forEach((u) => mapFiles.add(u));
-    glyphUrls(style).forEach((u) => mapFiles.add(u));
+    mapKeys.push(abs(url));
+    spriteUrls(style).forEach((u) => mapFiles.add(abs(u)));
+    glyphUrls(style).forEach((u) => mapFiles.add(abs(u)));
     for (const src of Object.values(style.sources ?? {})) {
       if (src.type && src.type !== 'vector' && src.type !== 'raster') continue;
       let templates = src.tiles ?? [];
@@ -280,14 +281,14 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
         const tr = await fetchOk(src.url, { mode: 'cors' });
         const tj = (await tr!.clone().json()) as { tiles?: string[]; minzoom?: number; maxzoom?: number };
         await map.put(src.url, tr!);
-        mapKeys.push(src.url);
+        mapKeys.push(abs(src.url));
         templates = tj.tiles ?? [];
         minz = tj.minzoom ?? minz;
         maxz = tj.maxzoom ?? maxz;
         if (templates[0]) tileSources.push({ tilejson: src.url, template: templates[0] });
       }
       const t = templates[0];
-      if (t && /\{z\}.*\{x\}.*\{y\}/.test(t)) for (const tile of tilePlan(points, minz, maxz)) tileUrls.add(expandTemplate(t, tile));
+      if (t && /\{z\}.*\{x\}.*\{y\}/.test(t)) for (const tile of tilePlan(points, minz, maxz)) tileUrls.add(abs(expandTemplate(t, tile)));
     }
   }
 
@@ -447,7 +448,7 @@ export async function isStale(m: Manifest, data: SharedRecs): Promise<boolean> {
       /* can't tell: keep what's saved */
     }
     const planned = new Set(m.tilePlanned ?? []);
-    if (tiles.some((t) => !planned.has(expandTemplate(s.template, t)))) return true;
+    if (tiles.some((t) => !planned.has(abs(expandTemplate(s.template, t))))) return true;
   }
   return false;
 }
