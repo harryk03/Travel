@@ -555,7 +555,9 @@ function OfflineCard({ pack, offline }: { pack: Pack; offline: boolean }) {
 class MapGuard extends Component<{ children: React.ReactNode }, { failed: string | null }> {
   state = { failed: null as string | null };
   static getDerivedStateFromError(e: unknown) {
-    return { failed: String((e as Error)?.message || e).slice(0, 140) };
+    const msg = String((e as Error)?.message || e);
+    // Phones draw maps with WebGL; a browser with it switched off can't show the map at all.
+    return { failed: /webgl|requestedAttributes/i.test(msg) ? 'This browser can’t draw maps (WebGL is off). The list still works.' : msg.slice(0, 140) };
   }
   render() {
     if (this.state.failed) {
