@@ -644,6 +644,8 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .recs-intro p { margin: 0; }
 .recs-section { display: flex; flex-direction: column; gap: 12px; }
 .recs-section .section-title { margin: 0; }
+.recs-section .noted-label { margin: 0; }
+.rec-tag { font-weight: 500; color: var(--accent); }
 .rec-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 16px; }
 .rec-card .item-title { margin: 0; font-size: inherit; }
 .rec-card .hours-badge { font-size: 13px; }

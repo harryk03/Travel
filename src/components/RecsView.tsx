@@ -63,12 +63,7 @@ export function RecsView({ token }: { token: string }) {
   const match = (p: SharedRec) => (!cat || placeCats(p).some((c) => c.key === cat)) && (!qq || fold(p.name).includes(qq));
   // The area filter is for the list only: the map already shows where things are.
   const inArea = (p: SharedRec) => view !== 'list' || !area || areasOf(p).includes(area);
-  const allRecs = data.places.filter((p) => p.recommended);
-  const allOthers = data.places.filter((p) => !p.recommended);
-  const recs = allRecs.filter((p) => match(p) && inArea(p));
-  const top = recs.filter((p) => p.rec_top);
-  const rest = recs.filter((p) => !p.rec_top);
-  const others = allOthers.filter((p) => match(p) && inArea(p));
+  const shown = data.places.filter((p) => match(p) && inArea(p));
   const areaCounts = new Map<string, number>();
   for (const p of data.places) for (const a of areasOf(p)) areaCounts.set(a, (areaCounts.get(a) ?? 0) + 1);
   const areas = AREAS.filter((a) => areaCounts.has(a));
@@ -88,6 +83,18 @@ export function RecsView({ token }: { token: string }) {
       ))}
     </div>
   );
+  // The list is grouped by type (each place under its main type, or under the chosen type when one is picked).
+  // Within a type: top picks, then other recommendations, then places only noted.
+  const order = new Map(chips.map(([key], i) => [key, i]));
+  const sections = new Map<string, { emoji: string; label: string; recs: SharedRec[]; noted: SharedRec[] }>();
+  for (const p of shown) {
+    const c = (cat && placeCats(p).find((x) => x.key === cat)) || placeCats(p)[0];
+    const s = sections.get(c.key) ?? { emoji: c.emoji, label: c.label, recs: [], noted: [] };
+    (p.recommended ? s.recs : s.noted).push(p);
+    sections.set(c.key, s);
+  }
+  const sectionList = [...sections.entries()].sort((a, b) => (order.get(a[0]) ?? 99) - (order.get(b[0]) ?? 99))
+    .map(([key, s]) => ({ key, ...s, recs: [...s.recs].sort((a, b) => Number(Boolean(b.rec_top)) - Number(Boolean(a.rec_top))) }));
   const picked = data.places.find((p) => p.id === selected);
   return (
     <div className="share-page">
@@ -101,7 +108,7 @@ export function RecsView({ token }: { token: string }) {
         {data.trip.is_example && <ExampleBanner />}
         <div className="recs-intro">
           <h1>{where ? `${where} recs` : 'Our recs'}</h1>
-          <p className="muted">Where we ate, trained and went out, plus everything else we saved. New here? Start with the Guide.</p>
+          <p className="muted">Where we ate, trained and went out, sorted by type. New here? Start with the Guide.</p>
         </div>
         {data.places.length === 0 ? (
           <p className="muted">No recommendations yet. Check back soon.</p>
@@ -119,14 +126,14 @@ export function RecsView({ token }: { token: string }) {
                 <Suspense fallback={<div className="map-wrap"><div className="map map-loading">Loading map…</div></div>}>
                   <PlacesMap pins={pins} selected={selected} onSelect={setSelected} />
                 </Suspense>
-                <p className="recs-legend"><span className="legend-dot rec" />Recommended<span className="legend-dot plain" />Saved, not tried yet</p>
+                <p className="recs-legend"><span className="legend-dot rec" />Recommended<span className="legend-dot plain" />Noted, not tried yet</p>
                 {picked && (
                   <div className="map-banner recs-banner" role="button" tabIndex={0} onClick={() => setOpenId(picked.id)}
                     onKeyDown={(e) => e.key === 'Enter' && setOpenId(picked.id)} aria-label={`${picked.name}, open details`}>
                     <span className="place-thumb large emoji">{placeMeta(picked).emoji}</span>
                     <div className="map-banner-main">
                       <div className="map-banner-title">{picked.name}{picked.rec_top ? ' ★' : ''}</div>
-                      <div className="map-banner-sub">{[picked.recommended ? (picked.rec_top ? 'Top pick' : 'Recommended') : 'Saved, not tried yet', shortArea(picked.address)].filter(Boolean).join(' · ')}</div>
+                      <div className="map-banner-sub">{[picked.recommended ? (picked.rec_top ? 'Top pick' : 'Recommended') : 'Noted, not tried yet', shortArea(picked.address)].filter(Boolean).join(' · ')}</div>
                       {picked.rec_note && <div className="map-banner-note">{picked.rec_note}</div>}
                       <div className="map-banner-links" onClick={(e) => e.stopPropagation()}><RecLinks p={picked} /><button type="button" className="link-btn" onClick={() => setNoteFor(picked)}>Add a note</button></div>
                     </div>
@@ -148,26 +155,19 @@ export function RecsView({ token }: { token: string }) {
                   ))}
                 </div>
                 {chipRow}
-                {recs.length === 0 && others.length === 0 && <p className="muted small">No places match. <button className="link-btn" onClick={() => { setCat(null); setQuery(''); setArea(null); }}>Show all</button></p>}
-                {top.length > 0 && (
-                  <section className="recs-section">
-                    <h2 className="section-title">Top picks</h2>
-                    <div className="place-grid">{top.map((p) => <RecCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</div>
+                {shown.length === 0 && <p className="muted small">No places match. <button className="link-btn" onClick={() => { setCat(null); setQuery(''); setArea(null); }}>Show all</button></p>}
+                {sectionList.map((sec) => (
+                  <section key={sec.key} className="recs-section">
+                    <h2 className="section-title">{sec.emoji} {sec.label}</h2>
+                    {sec.recs.length > 0 && <div className="place-grid">{sec.recs.map((p) => <RecCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</div>}
+                    {sec.noted.length > 0 && (
+                      <>
+                        {sec.recs.length > 0 && <p className="muted small noted-label">Noted, not tried yet</p>}
+                        <ul className="saved-list">{sec.noted.map((p) => <SavedRow key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</ul>
+                      </>
+                    )}
                   </section>
-                )}
-                {rest.length > 0 && (
-                  <section className="recs-section">
-                    {top.length > 0 && <h2 className="section-title">Also recommended</h2>}
-                    <div className="place-grid">{rest.map((p) => <RecCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</div>
-                  </section>
-                )}
-                {others.length > 0 && (
-                  <section className="recs-section">
-                    <h2 className="section-title">Saved, not tried yet</h2>
-                    <p className="muted small">On our list, but we haven’t been or written them up. Been to one? Tap Note to tell us about it.</p>
-                    <ul className="saved-list">{others.map((p) => <SavedRow key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</ul>
-                  </section>
-                )}
+                ))}
               </>
             )}
           </>
@@ -191,12 +191,11 @@ function RecCard({ p, onOpen, onNote }: { p: SharedRec; onOpen: () => void; onNo
       <div className="place-main">
         <h3 className="item-title">{p.name}{p.rec_top && <span className="rec-star" aria-label="Top pick"> ★</span>}</h3>
         <CatBadges cats={placeCats(p)} />
-        {(area || open) && (
-          <div className="item-sub">
-            {area}{area && open ? ' · ' : ''}
-            {open && <span className={`hours-badge ${open.open ? 'open' : 'closed'}`}>{open.open ? 'Open now' : 'Closed now'}</span>}
-          </div>
-        )}
+        <div className="item-sub">
+          <span className="rec-tag">{p.rec_top ? 'Top pick' : 'Recommended'}</span>
+          {area && ` · ${area}`}{open && ' · '}
+          {open && <span className={`hours-badge ${open.open ? 'open' : 'closed'}`}>{open.open ? 'Open now' : 'Closed now'}</span>}
+        </div>
         {p.rec_note && <p className="rec-note">{p.rec_note}</p>}
         {p.rec_order && <p className="rec-line"><span className="rec-label get">Get</span>{p.rec_order}</p>}
         {p.rec_skip && <p className="rec-line"><span className="rec-label skip">Skip</span>{p.rec_skip}</p>}
@@ -215,7 +214,7 @@ function SavedRow({ p, onOpen, onNote }: { p: SharedRec; onOpen: () => void; onN
       <span className="saved-emoji" aria-hidden="true">{placeMeta(p).emoji}</span>
       <span className="saved-main">
         <span className="saved-name">{p.name}</span>
-        <span className="saved-sub">{[placeCats(p).map((c) => c.label).join(', '), area].filter(Boolean).join(' · ')}</span>
+        <span className="saved-sub">{['Noted', area].filter(Boolean).join(' · ')}</span>
       </span>
       <span className="saved-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="link-btn saved-note" onClick={onNote} aria-label={`Add a note about ${p.name}`}><Icon name="message" size={16} />Note</button>
@@ -351,10 +350,10 @@ function Guide({ chips, onList, onMap }: { chips: string[]; onList: () => void; 
     <section className="card recs-guide">
       <h2>How this works</h2>
       <ol>
-        <li><strong>Recommended places come first.</strong> These are places we actually went to and loved, and the list grows as we try more. Each has why we liked it, what to get and what to skip. Top picks have a ★.</li>
-        <li><strong>Everything else is saved, not tried yet.</strong> The rest are places on our list that we haven’t been to or written up.</li>
+        <li><strong>Places are grouped by type</strong>, like cafés, restaurants and gyms. In each group, recommended places come first: we went and liked them, with why, what to get and what to skip. Top picks have a ★.</li>
+        <li><strong>Noted places come after them in the same group.</strong> They’re on our list but we haven’t been or written them up yet.</li>
         <li><strong>List</strong> shows them all. Filter by area (Canggu, Uluwatu, Seminyak and so on) and by type{chips.length ? ` (${chips.join(', ')} and more)` : ''}, or search by name. Tap any place for photos, opening hours and other locations. Every place has an Open in Google Maps button for directions.</li>
-        <li><strong>Map</strong> shows where everything is. <span className="guide-pin rec" /> Coloured pins are our recommendations. <span className="guide-pin plain" /> Grey pins are saved but not tried. Tap a pin, then tap its card for details.</li>
+        <li><strong>Map</strong> shows where everything is. <span className="guide-pin rec" /> Coloured pins are our recommendations. <span className="guide-pin plain" /> Grey pins are noted but not tried. Tap a pin, then tap its card for details.</li>
         <li><strong>Been somewhere?</strong> If you go to a place we haven’t recommended, or you disagree with us, tap <strong>Add a note</strong> on it and tell us what you thought. Only we see your note, and it helps us keep this list good.</li>
       </ol>
       <div className="btn-row">
