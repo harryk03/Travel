@@ -82,6 +82,8 @@ export interface Place {
   rec_order?: string | null;
   /** What to skip. */
   rec_skip?: string | null;
+  /** Migration 023: kept off the recs page (still in the trip's own list). */
+  recs_hidden?: boolean;
 }
 
 /** Opening hours (migration 017). `days` is Monday first; each day is a list of [open, close] in "HH:MM",
@@ -238,7 +240,10 @@ export interface SharedTrip {
 
 /** What friends see on the recs page. Mirrors get_shared_recs() in supabase/migrations/020_recs.sql. */
 export type SharedRec = Pick<Place, 'id' | 'name' | 'category' | 'custom_emoji' | 'custom_label' | 'categories' | 'address' |
-  'maps_url' | 'website' | 'lat' | 'lng' | 'hours' | 'recommended' | 'rec_top' | 'rec_note' | 'rec_order' | 'rec_skip'>;
+  'maps_url' | 'website' | 'lat' | 'lng' | 'hours' | 'branches' | 'recommended' | 'rec_top' | 'rec_note' | 'rec_order' | 'rec_skip'> & {
+  /** Migration 023: how many photos the place has (they load when it's opened). */
+  photo_count?: number;
+};
 export interface SharedRecs {
   trip: Pick<Trip, 'destination' | 'is_example'>;
   places: SharedRec[];

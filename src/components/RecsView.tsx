@@ -4,7 +4,7 @@ import { openState } from '../lib/hours';
 import { openInMapsUrl, safeHttpUrl } from '../lib/maps';
 import { placeCats, placeMeta, type SharedRec, type SharedRecs } from '../lib/types';
 import { ExampleBanner, Field, Icon, Segmented, Sheet } from '../ui';
-import { CatBadges, shortArea } from './Places';
+import { CatBadges, HoursBlock, shortArea } from './Places';
 import type { Pin } from './PlacesMap';
 
 const PlacesMap = lazy(() => import('./PlacesMap'));
@@ -51,6 +51,7 @@ export function RecsView({ token }: { token: string }) {
   const [cat, setCat] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [noteFor, setNoteFor] = useState<SharedRec | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   if (state === 'missing' && !data) {
     return <div className="center-screen"><div className="card narrow"><h2>Link not available</h2><p className="muted">This recs link has been switched off or replaced. Ask for a new one.</p></div></div>;
@@ -99,15 +100,16 @@ export function RecsView({ token }: { token: string }) {
                 </Suspense>
                 <p className="recs-legend"><span className="legend-dot rec" />Recommended {recs.length}<span className="legend-dot plain" />Also saved {others.length}</p>
                 {picked && (
-                  <div className="map-banner recs-banner">
+                  <div className="map-banner recs-banner" role="button" tabIndex={0} onClick={() => setOpenId(picked.id)}
+                    onKeyDown={(e) => e.key === 'Enter' && setOpenId(picked.id)} aria-label={`${picked.name}, open details`}>
                     <span className="place-thumb large emoji">{placeMeta(picked).emoji}</span>
                     <div className="map-banner-main">
                       <div className="map-banner-title">{picked.name}{picked.rec_top ? ' ★' : ''}</div>
                       <div className="map-banner-sub">{[picked.recommended ? (picked.rec_top ? 'Top pick' : 'Recommended') : 'Saved, not tried yet', shortArea(picked.address)].filter(Boolean).join(' · ')}</div>
                       {picked.rec_note && <div className="map-banner-note">{picked.rec_note}</div>}
-                      <div className="map-banner-links"><RecLinks p={picked} /><button type="button" className="link-btn" onClick={() => setNoteFor(picked)}>Add a note</button></div>
+                      <div className="map-banner-links" onClick={(e) => e.stopPropagation()}><RecLinks p={picked} /><button type="button" className="link-btn" onClick={() => setNoteFor(picked)}>Add a note</button></div>
                     </div>
-                    <button type="button" className="map-banner-x" aria-label="Close" onClick={() => setSelected(null)}><Icon name="x" size={14} /></button>
+                    <button type="button" className="map-banner-x" aria-label="Close" onClick={(e) => { e.stopPropagation(); setSelected(null); }}><Icon name="x" size={14} /></button>
                   </div>
                 )}
               </div>
@@ -116,13 +118,13 @@ export function RecsView({ token }: { token: string }) {
                 {top.length > 0 && (
                   <section className="recs-section">
                     <h2 className="section-title">Top picks</h2>
-                    <div className="place-grid">{top.map((p) => <RecCard key={p.id} p={p} onNote={() => setNoteFor(p)} />)}</div>
+                    <div className="place-grid">{top.map((p) => <RecCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</div>
                   </section>
                 )}
                 {rest.length > 0 && (
                   <section className="recs-section">
                     {top.length > 0 && <h2 className="section-title">Also recommended</h2>}
-                    <div className="place-grid">{rest.map((p) => <RecCard key={p.id} p={p} onNote={() => setNoteFor(p)} />)}</div>
+                    <div className="place-grid">{rest.map((p) => <RecCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</div>
                   </section>
                 )}
                 {others.length > 0 && (
@@ -140,7 +142,7 @@ export function RecsView({ token }: { token: string }) {
                       ))}
                     </div>
                     {shownOthers.length === 0 ? <p className="muted small">No saved places match.</p> : (
-                      <ul className="saved-list">{shownOthers.map((p) => <SavedRow key={p.id} p={p} onNote={() => setNoteFor(p)} />)}</ul>
+                      <ul className="saved-list">{shownOthers.map((p) => <SavedRow key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</ul>
                     )}
                   </section>
                 )}
@@ -149,17 +151,20 @@ export function RecsView({ token }: { token: string }) {
           </>
         )}
         <p className="credit">Shared from Trip HQ</p>
+        {openId && !noteFor && data.places.some((p) => p.id === openId) && (
+          <RecDetail token={token} p={data.places.find((p) => p.id === openId)!} onClose={() => setOpenId(null)} onNote={() => setNoteFor(data.places.find((p) => p.id === openId)!)} />
+        )}
         {noteFor && <NoteSheet token={token} place={noteFor} onClose={() => setNoteFor(null)} />}
       </main>
     </div>
   );
 }
 
-function RecCard({ p, onNote }: { p: SharedRec; onNote: () => void }) {
+function RecCard({ p, onOpen, onNote }: { p: SharedRec; onOpen: () => void; onNote: () => void }) {
   const open = openState(p.hours, new Date());
   const area = shortArea(p.address);
   return (
-    <article className="card rec-card">
+    <article className="card rec-card" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === 'Enter' && onOpen()} aria-label={`${p.name}, open details`}>
       <span className="place-thumb emoji">{placeMeta(p).emoji}</span>
       <div className="place-main">
         <h3 className="item-title">{p.name}{p.rec_top && <span className="rec-star" aria-label="Top pick"> ★</span>}</h3>
@@ -173,24 +178,24 @@ function RecCard({ p, onNote }: { p: SharedRec; onNote: () => void }) {
         {p.rec_note && <p className="rec-note">{p.rec_note}</p>}
         {p.rec_order && <p className="rec-line"><span className="rec-label get">Get</span>{p.rec_order}</p>}
         {p.rec_skip && <p className="rec-line"><span className="rec-label skip">Skip</span>{p.rec_skip}</p>}
-        <div className="item-foot"><RecLinks p={p} /><button type="button" className="link-btn" onClick={onNote}>Add a note</button></div>
+        <div className="item-foot" onClick={(e) => e.stopPropagation()}><RecLinks p={p} /><button type="button" className="link-btn" onClick={onNote}>Add a note</button></div>
       </div>
     </article>
   );
 }
 
 /** A saved place we haven't recommended: one compact row. */
-function SavedRow({ p, onNote }: { p: SharedRec; onNote: () => void }) {
+function SavedRow({ p, onOpen, onNote }: { p: SharedRec; onOpen: () => void; onNote: () => void }) {
   const map = openInMapsUrl(p);
   const area = shortArea(p.address);
   return (
-    <li className="saved-row">
+    <li className="saved-row" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === 'Enter' && onOpen()} aria-label={`${p.name}, open details`}>
       <span className="saved-emoji" aria-hidden="true">{placeMeta(p).emoji}</span>
       <span className="saved-main">
         <span className="saved-name">{p.name}</span>
         <span className="saved-sub">{[placeCats(p).map((c) => c.label).join(', '), area].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className="saved-actions">
+      <span className="saved-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="link-btn saved-note" onClick={onNote} aria-label={`Add a note about ${p.name}`}><Icon name="message" size={16} />Note</button>
         {map && <a className="saved-map" href={map} target="_blank" rel="noreferrer" aria-label={`${p.name} in Google Maps`}><Icon name="map" size={16} />Maps</a>}
       </span>
@@ -258,6 +263,58 @@ function NoteSheet({ token, place, onClose }: { token: string; place: SharedRec;
           {error && <p className="warn" role="alert">{error}</p>}
         </>
       )}
+    </Sheet>
+  );
+}
+
+/** The pop-up when a place is tapped: photos, recs notes, address, the week's hours, links and other locations. */
+function RecDetail({ token, p, onClose, onNote }: { token: string; p: SharedRec; onClose: () => void; onNote: () => void }) {
+  const [photos, setPhotos] = useState<Array<{ id: string; mime: string; data: string }> | null>(p.photo_count ? null : []);
+  useEffect(() => {
+    if (!p.photo_count) return;
+    let live = true;
+    backend.getRecsPhotos(token, p.id).then((r) => live && setPhotos(r)).catch(() => live && setPhotos([]));
+    return () => { live = false; };
+  }, [token, p.id, p.photo_count]);
+  const branches = Array.isArray(p.branches) ? p.branches : [];
+  return (
+    <Sheet title={p.name} onClose={onClose}
+      footer={<><span className="spacer" /><button className="btn btn-primary" onClick={onNote}><Icon name="message" size={16} />Add a note</button></>}>
+      {(photos === null || photos.length > 0) && (
+        <div className="photo-strip">
+          {photos === null ? <div className="photo-slot loading" /> : photos.map((ph) => (
+            <figure key={ph.id} className="photo-slot"><img src={`data:${ph.mime};base64,${ph.data}`} alt="" /></figure>
+          ))}
+        </div>
+      )}
+      <CatBadges cats={placeCats(p)} />
+      {p.recommended && (
+        <div className="recs-fields">
+          <span className="rec-flag">★ {p.rec_top ? 'Top pick' : 'Recommended'}</span>
+          {p.rec_note && <p className="rec-note">{p.rec_note}</p>}
+          {p.rec_order && <p className="rec-line"><span className="rec-label get">Get</span>{p.rec_order}</p>}
+          {p.rec_skip && <p className="rec-line"><span className="rec-label skip">Skip</span>{p.rec_skip}</p>}
+        </div>
+      )}
+      {p.address && <p className="detail-meta">{p.address}</p>}
+      {p.hours && <HoursBlock hours={p.hours} />}
+      <div className="item-foot detail-links"><RecLinks p={p} /></div>
+      {branches.length > 0 && (
+        <div className="locations">
+          <p className="locations-head">{branches.length + 1} locations</p>
+          {[{ label: shortArea(p.address) || 'Main', lat: p.lat, lng: p.lng, maps_url: p.maps_url, address: p.address }, ...branches].map((b, n) => {
+            const url = openInMapsUrl({ ...b, name: `${p.name} ${b.label}` });
+            return (
+              <div key={n} className="location-row">
+                <span className="location-name">{b.label}</span>
+                {b.address && <span className="location-sub">{b.address}</span>}
+                {url && <span className="map-links"><a href={url} target="_blank" rel="noreferrer"><Icon name="map" size={16} />Map</a></span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!p.recommended && <p className="muted small">On our list but not tried yet. Been? Tap Add a note to tell us.</p>}
     </Sheet>
   );
 }

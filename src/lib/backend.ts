@@ -64,6 +64,8 @@ export interface Backend {
   addFriendNote(token: string, placeId: string, author: string, note: string): Promise<void>;
   /** Owner only. */
   removeFriendNote(id: string): Promise<void>;
+  /** Photos of one place on the recs page (migration 023), with their image data. */
+  getRecsPhotos(token: string, placeId: string): Promise<Array<{ id: string; mime: string; data: string }>>;
 }
 
 /** Random v4 UUID from the browser's cryptographic generator (used for ids and share tokens). */

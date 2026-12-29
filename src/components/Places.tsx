@@ -593,7 +593,8 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
           ))}
         </div>
       )}
-      {place.recommended && (
+      {place.recs_hidden && <p className="field-hint">Kept off the recs link</p>}
+      {place.recommended && !place.recs_hidden && (
         <div className="recs-fields">
           <span className="rec-flag">★ {place.rec_top ? 'Top pick' : 'Recommended'} · on the recs link</span>
           {place.rec_note && <p className="rec-note">{place.rec_note}</p>}
@@ -608,7 +609,7 @@ function PlaceDetail({ place, onClose, onEdit, onPin, onItinerary }: {
 
 /** Opening hours on a place (migration 017): today's hours up top with an open / closed badge in the place's own
  *  time zone, and the whole week a tap away. */
-function HoursBlock({ hours }: { hours: PlaceHours }) {
+export function HoursBlock({ hours }: { hours: PlaceHours }) {
   const [now, setNow] = useState(() => new Date());
   const [week, setWeek] = useState(false);
   useEffect(() => {
@@ -887,7 +888,8 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   const [noPin, setNoPin] = useState(Boolean(initial.no_pin));
   // Recommend to friends (migration 020): shown once the columns exist, or in the demo.
   const recsOn = recsReady(backend.mode, data);
-  const [rec, setRec] = useState({ on: Boolean(initial.recommended), top: Boolean(initial.rec_top),
+  const hideOn = backend.mode === 'demo' || data.places.some((p) => typeof p.recs_hidden === 'boolean');
+  const [rec, setRec] = useState({ hidden: Boolean(initial.recs_hidden), on: Boolean(initial.recommended), top: Boolean(initial.rec_top),
     note: initial.rec_note ?? '', order: initial.rec_order ?? '', skip: initial.rec_skip ?? '' });
   const isStay = cats.some((c) => c.id === 'stay');
   const save = async () => {
@@ -933,6 +935,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       ...(noPinOn && (noPin || initial.no_pin) ? { no_pin: noPin } : {}),
       // Migration 020: the recs page fields. A stay is never recommended (the database also keeps stays off the page).
       ...(recsOn ? {
+        ...(hideOn ? { recs_hidden: rec.hidden } : {}),
         recommended: rec.on && !isStay, rec_top: rec.on && rec.top && !isStay,
         rec_note: rec.note.trim().slice(0, 1000) || null, rec_order: rec.order.trim().slice(0, 500) || null, rec_skip: rec.skip.trim().slice(0, 500) || null,
       } : {}),
@@ -1036,11 +1039,20 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       <Field label="Notes (optional)" hint={recsOn ? 'Only the group sees these.' : undefined}><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       {recsOn && !isStay && (
         <div className="recs-fields">
-          <label className="check">
-            <input type="checkbox" checked={rec.on} onChange={(e) => setRec({ ...rec, on: e.target.checked })} />
-            <span>Recommend to friends (top of the recs link)</span>
-          </label>
-          {rec.on && (
+          {hideOn && (
+            <label className="check">
+              <input type="checkbox" checked={rec.hidden} onChange={(e) => setRec({ ...rec, hidden: e.target.checked })} />
+              <span>Keep off the recs link (stays in your list)</span>
+            </label>
+          )}
+          {!rec.hidden && (
+            <label className="check">
+              <input type="checkbox" checked={rec.on} onChange={(e) => setRec({ ...rec, on: e.target.checked })} />
+              <span>Recommend to friends (top of the recs link)</span>
+            </label>
+          )}
+          {!rec.hidden && !rec.on && <span className="field-hint">Shops and spas only go on the recs link when you recommend them.</span>}
+          {rec.on && !rec.hidden && (
             <>
               <label className="check">
                 <input type="checkbox" checked={rec.top} onChange={(e) => setRec({ ...rec, top: e.target.checked })} />

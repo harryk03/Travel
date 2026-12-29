@@ -239,6 +239,9 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     async addFriendNote(token, placeId, author, note) {
       check(await sb.rpc('add_friend_note', { p_token: token, p_place: placeId, p_author: author, p_note: note }));
     },
+    async getRecsPhotos(token, placeId) {
+      return (check(await sb.rpc('get_recs_photos', { p_token: token, p_place: placeId })) as Array<{ id: string; mime: string; data: string }> | null) ?? [];
+    },
     async removeFriendNote(id) {
       check(await sb.from('friend_notes').delete().eq('id', id));
     },

@@ -1,5 +1,5 @@
 import { addDays, dayRange, todayISO } from './dates';
-import type { Item, SharedItem, SharedRecs, SharedTrip, Traveller, Trip, TripData } from './types';
+import type { Item, Place, SharedItem, SharedRecs, SharedTrip, Traveller, Trip, TripData } from './types';
 import { placeKeys } from './types';
 
 type AnyItem = Item | SharedItem;
@@ -80,6 +80,13 @@ export function recsReady(mode: 'cloud' | 'demo', data: { trip: { recs_token?: s
   return mode === 'demo' || typeof data.trip.recs_token === 'string' || data.places.some((p) => typeof p.recommended === 'boolean');
 }
 
+/** Mirror of on_recs_page() (migration 023): never stays or hidden places; shops and spas only when recommended. */
+export function onRecsPage(p: Place): boolean {
+  if (p.recs_hidden || placeKeys(p).includes('stay')) return false;
+  const shop = p.category === 'custom' && ['shopping', 'custom leather goods'].includes((p.custom_label ?? '').toLowerCase());
+  return Boolean(p.recommended) || !(p.category === 'spa' || shop);
+}
+
 /**
  * Client-side mirror of get_shared_recs() for demo mode only (and the count in Share recs).
  * Every saved place except stays: recommended ones first (top picks first), then the rest, by name.
@@ -88,7 +95,7 @@ export function recsReady(mode: 'cloud' | 'demo', data: { trip: { recs_token?: s
 export function toRecs(data: TripData): SharedRecs {
   const { destination, is_example } = data.trip;
   const places = data.places
-    .filter((p) => !placeKeys(p).includes('stay'))
+    .filter(onRecsPage)
     .sort((a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended))
       || Number(Boolean(b.recommended && b.rec_top)) - Number(Boolean(a.recommended && a.rec_top)) || a.name.localeCompare(b.name))
     .map((p) => {
@@ -96,7 +103,8 @@ export function toRecs(data: TripData): SharedRecs {
       return {
         id: p.id, name: p.name, category: p.category, custom_emoji: p.custom_emoji ?? null, custom_label: p.custom_label ?? null,
         categories: p.categories, address: p.address, maps_url: p.maps_url, website: p.website ?? null,
-        lat: p.lat, lng: p.lng, hours: p.hours ?? null, recommended: rec,
+        lat: p.lat, lng: p.lng, hours: p.hours ?? null, branches: p.branches ?? [], recommended: rec,
+        photo_count: (data.placePhotos ?? []).filter((ph) => ph.place_id === p.id).length,
         rec_top: rec && Boolean(p.rec_top), rec_note: rec ? p.rec_note ?? null : null,
         rec_order: rec ? p.rec_order ?? null : null, rec_skip: rec ? p.rec_skip ?? null : null,
       };

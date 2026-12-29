@@ -2,7 +2,7 @@
 // - Pages: network first, but use the saved copy after a few seconds so weak signal doesn't leave a blank screen.
 // - /assets/*: Vite gives these unique names per build, so a saved copy is always right (cache first).
 // - Map: tiles are saved as you look at the map, so areas you've already viewed still show offline.
-const CACHE = 'trip-hq-v2';
+const CACHE = 'trip-hq-v3';
 const TILES = 'trip-hq-tiles-v1';
 const MAX_TILES = 1500;
 const TIMEOUT_MS = 3500;

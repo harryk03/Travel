@@ -241,6 +241,11 @@ export function createLocalBackend(): Backend {
     async addFriendNote() {
       throw new Error('Notes from friends work on the live app, not the demo');
     },
+    async getRecsPhotos(token, placeId) {
+      const trip = load().trips.find((t) => t.recs_token === token && t.recs_enabled !== false);
+      if (!trip) return [];
+      return (await this.listPlacePhotos(placeId)).filter((ph) => ph.data).map((ph) => ({ id: ph.id, mime: ph.mime, data: ph.data! }));
+    },
     async removeFriendNote() {
       /* demo has no friend notes */
     },
