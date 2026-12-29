@@ -110,7 +110,7 @@ export function RecsView({ token }: { token: string }) {
             <Segmented value={view} onChange={(v) => { setView(v); setSelected(null); }}
               options={[{ value: 'guide', label: 'Guide' }, { value: 'list', label: 'List' }, { value: 'map', label: 'Map' }]} />
             {view === 'guide' ? (
-              <Guide recs={allRecs.length} others={allOthers.length} chips={chips.slice(0, 4).map(([, g]) => `${g.emoji} ${g.label}`)}
+              <Guide chips={chips.slice(0, 4).map(([, g]) => `${g.emoji} ${g.label}`)}
                 onList={() => setView('list')} onMap={() => setView('map')} />
             ) : view === 'map' ? (
               <>
@@ -119,7 +119,7 @@ export function RecsView({ token }: { token: string }) {
                 <Suspense fallback={<div className="map-wrap"><div className="map map-loading">Loading map…</div></div>}>
                   <PlacesMap pins={pins} selected={selected} onSelect={setSelected} />
                 </Suspense>
-                <p className="recs-legend"><span className="legend-dot rec" />Recommended {recs.length}<span className="legend-dot plain" />Saved, not tried yet {others.length}</p>
+                <p className="recs-legend"><span className="legend-dot rec" />Recommended<span className="legend-dot plain" />Saved, not tried yet</p>
                 {picked && (
                   <div className="map-banner recs-banner" role="button" tabIndex={0} onClick={() => setOpenId(picked.id)}
                     onKeyDown={(e) => e.key === 'Enter' && setOpenId(picked.id)} aria-label={`${picked.name}, open details`}>
@@ -163,7 +163,7 @@ export function RecsView({ token }: { token: string }) {
                 )}
                 {others.length > 0 && (
                   <section className="recs-section">
-                    <h2 className="section-title">Saved, not tried yet <span className="section-meta">{others.length}</span></h2>
+                    <h2 className="section-title">Saved, not tried yet</h2>
                     <p className="muted small">On our list, but we haven’t been or written them up. Been to one? Tap Note to tell us about it.</p>
                     <ul className="saved-list">{others.map((p) => <SavedRow key={p.id} p={p} onOpen={() => setOpenId(p.id)} onNote={() => setNoteFor(p)} />)}</ul>
                   </section>
@@ -346,13 +346,13 @@ function RecDetail({ token, p, onClose, onNote }: { token: string; p: SharedRec;
 }
 
 /** The first thing friends see: how to use the page, in a few short points. */
-function Guide({ recs, others, chips, onList, onMap }: { recs: number; others: number; chips: string[]; onList: () => void; onMap: () => void }) {
+function Guide({ chips, onList, onMap }: { chips: string[]; onList: () => void; onMap: () => void }) {
   return (
     <section className="card recs-guide">
       <h2>How this works</h2>
       <ol>
-        <li><strong>Recommended places come first.</strong> These {recs} are places we actually went to and loved. Each has why we liked it, what to get and what to skip. Top picks have a ★.</li>
-        <li><strong>Everything else is saved, not tried yet.</strong> The other {others} are places on our list that we haven’t been to or written up.</li>
+        <li><strong>Recommended places come first.</strong> These are places we actually went to and loved, and the list grows as we try more. Each has why we liked it, what to get and what to skip. Top picks have a ★.</li>
+        <li><strong>Everything else is saved, not tried yet.</strong> The rest are places on our list that we haven’t been to or written up.</li>
         <li><strong>List</strong> shows them all. Filter by area (Canggu, Uluwatu, Seminyak and so on) and by type{chips.length ? ` (${chips.join(', ')} and more)` : ''}, or search by name. Tap any place for photos, opening hours and other locations. Every place has an Open in Google Maps button for directions.</li>
         <li><strong>Map</strong> shows where everything is. <span className="guide-pin rec" /> Coloured pins are our recommendations. <span className="guide-pin plain" /> Grey pins are saved but not tried. Tap a pin, then tap its card for details.</li>
         <li><strong>Been somewhere?</strong> If you go to a place we haven’t recommended, or you disagree with us, tap <strong>Add a note</strong> on it and tell us what you thought. Only we see your note, and it helps us keep this list good.</li>
