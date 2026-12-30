@@ -479,7 +479,13 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
     if (!d || !offlineSupported()) return [];
     const m = await readManifest(token);
     if (!m) return [];
-    return newRecsSince(baselineRecIds(m, await readRecsData(token)), d);
+    let base = baselineRecIds(m, await readRecsData(token));
+    // PREVIEW ONLY (not merged): ?try-new pretends AVLI wasn't in the saved copy, once, so the pop-up can be tried.
+    if (base && /[?&]try-new/.test(location.search) && !sessionStorage.getItem('try-new-done')) {
+      const avli = d.places.find((p) => p.recommended && /^avli/i.test(p.name));
+      if (avli) base = base.filter((id) => id !== avli.id);
+    }
+    return newRecsSince(base, d);
   }, [token]);
 
   const run = useCallback(async (background: boolean, newOnly = false) => {
@@ -503,7 +509,10 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
     const left = await findNew(d);
     setStatus(s);
     setNewRecs(left);
-    if (newOnly) setNewResult(s.state === 'ok' && !failed && !left.length ? 'done' : 'failed');
+    if (newOnly && s.state === 'ok' && !failed) sessionStorage.setItem('try-new-done', '1'); // PREVIEW ONLY
+    const leftNow = newOnly && s.state === 'ok' && !failed ? await findNew(d) : left;
+    setNewRecs(leftNow);
+    if (newOnly) setNewResult(s.state === 'ok' && !failed && !leftNow.length ? 'done' : 'failed');
     setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed, why: failReason.current || lastFailure() || (s.helper ? (s.missing ? `${s.missing} of ${s.items} parts didn’t check out` : '') : 'offline helper not ready') } : { kind: 'partial' });
     busy.current = false;
   }, [token, findNew]);
