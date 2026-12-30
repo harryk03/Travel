@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { assetRefs, expandTemplate, glyphUrls, latToY, lngToX, spriteUrls, tilePlan } from './offline';
+import { assetRefs, baselineRecIds, expandTemplate, glyphUrls, latToY, lngToX, newRecsSince, spriteUrls, tilePlan, type Manifest } from './offline';
+import type { SharedRecs } from './types';
 
 describe('offline download helpers', () => {
   it('turns a place into the right map tile', () => {
@@ -41,5 +42,19 @@ describe('offline download helpers', () => {
     expect(spriteUrls(style)).toEqual(['https://tiles.openfreemap.org/sprites/ofm_f384/ofm.json', 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm.png',
       'https://tiles.openfreemap.org/sprites/ofm_f384/ofm@2x.json', 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm@2x.png']);
     expect(expandTemplate('https://t/planet/v1/{z}/{x}/{y}.pbf', [14, 13432, 8587])).toBe('https://t/planet/v1/14/13432/8587.pbf');
+  });
+
+  it('spots recommendations added since the copy was saved', () => {
+    const place = (id: string, recommended: boolean) => ({ id, name: id, recommended }) as SharedRecs['places'][number];
+    const live = { trip: { destination: 'Bali', is_example: false }, places: [place('a', true), place('b', true), place('c', false)] } as SharedRecs;
+    const before = { trip: live.trip, places: [place('a', true), place('b', false), place('c', false)] } as SharedRecs;
+    const m = { recIds: ['a'] } as Manifest;
+    // The saved copy's own list comes first; older copies fall back to what the phone saw before.
+    expect(newRecsSince(baselineRecIds(m, null), live).map((p) => p.id)).toEqual(['b']);
+    expect(newRecsSince(baselineRecIds({ ...m, recIds: undefined }, { savedAt: '', data: live, baseRecIds: ['a'] }), live).map((p) => p.id)).toEqual(['b']);
+    expect(newRecsSince(baselineRecIds({ ...m, recIds: undefined }, { savedAt: '', data: before }), live).map((p) => p.id)).toEqual(['b']);
+    // Nothing to compare with: no pop-up.
+    expect(newRecsSince(baselineRecIds(null, null), live)).toEqual([]);
+    expect(newRecsSince(['a', 'b'], live)).toEqual([]);
   });
 });

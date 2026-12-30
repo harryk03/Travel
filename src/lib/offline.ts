@@ -128,6 +128,29 @@ export interface Manifest {
   tileKeys: string[];
   /** Every tile planned for the area, saved or empty, to notice when new places widen the area. */
   tilePlanned: string[];
+  /** The recommended places this saved copy holds, to spot recommendations added since. Missing in copies saved before Dec 30. */
+  recIds?: string[];
+}
+
+export interface SavedRecs {
+  savedAt: string;
+  data: SharedRecs;
+  /** Recommended places as they were before this page was first opened with the new-recs check, carried over from
+   *  visit to visit. Only used for copies downloaded before the manifest listed its recommendations. */
+  baseRecIds?: string[];
+}
+
+export const recIdsOf = (data: SharedRecs) => data.places.filter((p) => p.recommended).map((p) => p.id);
+
+/** What the saved copy is known to hold: its own list, or for older copies what the phone last saw. */
+export const baselineRecIds = (m: Manifest | null | undefined, saved: SavedRecs | null | undefined): string[] | null =>
+  m?.recIds ?? saved?.baseRecIds ?? (Array.isArray(saved?.data?.places) ? recIdsOf(saved!.data) : null);
+
+/** Recommendations on the live page that the saved copy doesn't hold yet. Nothing when we can't tell. */
+export function newRecsSince(base: string[] | null, data: SharedRecs): SharedRecs['places'] {
+  if (!base) return [];
+  const had = new Set(base);
+  return data.places.filter((p) => p.recommended && !had.has(p.id));
 }
 
 const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { 'content-type': 'application/json' } });
@@ -147,19 +170,23 @@ export function currentBuild(): string {
   return s?.getAttribute('src') ?? 'dev';
 }
 
-/** The latest recs data, kept whenever the page loads with signal (cheap, so done for everyone). */
+/** The latest recs data, kept whenever the page loads with signal (cheap, so done for everyone).
+ *  Keeps the list of recommendations the phone had seen before, so new ones can still be spotted for older downloads. */
 export async function saveRecsData(token: string, data: SharedRecs): Promise<void> {
   if (!offlineSupported()) return;
   try {
-    await (await caches.open(OFFLINE_RECS)).put(dataKey(token), json({ savedAt: new Date().toISOString(), data }));
+    const prev = await readJson<SavedRecs>(OFFLINE_RECS, dataKey(token));
+    const baseRecIds = prev?.baseRecIds ?? (Array.isArray(prev?.data?.places) ? recIdsOf(prev!.data) : undefined);
+    const rec: SavedRecs = { savedAt: new Date().toISOString(), data, ...(baseRecIds ? { baseRecIds } : {}) };
+    await (await caches.open(OFFLINE_RECS)).put(dataKey(token), json(rec));
   } catch {
     /* storage full or blocked */
   }
 }
 
-export async function readRecsData(token: string): Promise<{ savedAt: string; data: SharedRecs } | null> {
+export async function readRecsData(token: string): Promise<SavedRecs | null> {
   if (!offlineSupported()) return null;
-  return readJson(OFFLINE_RECS, dataKey(token));
+  return readJson<SavedRecs>(OFFLINE_RECS, dataKey(token));
 }
 
 export type Photo = { id: string; mime: string; data: string };
@@ -213,7 +240,8 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
   }));
 }
 
-interface Item { cache: string; key: string; run: (c: Cache) => Promise<boolean> }
+/** have: already saved and unchanged (kept as it is). run: save it; false when there's nothing there to save. */
+interface Item { cache: string; key: string; have: (c: Cache) => Promise<boolean | 'empty'>; run: (c: Cache) => Promise<boolean> }
 
 const pointsOf = (data: SharedRecs) => data.places.flatMap((p) => [
   ...(p.lat != null && p.lng != null ? [{ lat: p.lat, lng: p.lng }] : []),
@@ -225,7 +253,8 @@ export interface PackResult { ok: boolean; failed: number; error?: string }
 let lastError = '';
 export const lastFailure = () => lastError;
 
-/** Saves the page for offline. Items already saved and unchanged are kept, so a repeat run only fetches what's new. */
+/** Saves the page for offline. Items already saved and unchanged are kept, so a repeat run only fetches what's new,
+ *  and the progress counts only those new parts. */
 export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (placeId: string) => Promise<Photo[]>,
   onProgress: (p: Progress) => void): Promise<PackResult> {
   if (!offlineSupported()) return { ok: false, failed: 0, error: 'unsupported' };
@@ -294,8 +323,10 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
 
   // 2. Items: recs data, photos, map files and tiles. Unchanged ones already saved are kept as they are.
   const items: Item[] = [];
-  items.push({ cache: OFFLINE_RECS, key: dataKey(token), run: async (c) => {
-    await c.put(dataKey(token), json({ savedAt: new Date().toISOString(), data }));
+  const recIds = recIdsOf(data);
+  items.push({ cache: OFFLINE_RECS, key: dataKey(token), have: async () => false, run: async (c) => {
+    const rec: SavedRecs = { savedAt: new Date().toISOString(), data, baseRecIds: recIds };
+    await c.put(dataKey(token), json(rec));
     return true;
   } });
   const photoCounts: Record<string, number> = {};
@@ -303,15 +334,16 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
     if (!p.photo_count) continue;
     photoCounts[p.id] = p.photo_count;
     const key = photoKey(token, p.id);
-    items.push({ cache: OFFLINE_RECS, key, run: async (c) => {
-      if (prev?.photoCounts[p.id] === p.photo_count && (await c.match(key))) return true;
+    items.push({ cache: OFFLINE_RECS, key, have: async (c) => prev?.photoCounts[p.id] === p.photo_count && Boolean(await c.match(key)), run: async (c) => {
       await c.put(key, json(await getPhotos(p.id)));
       return true;
     } });
   }
+  // Tiles the last download found empty (open sea) aren't asked for again.
+  const knownEmpty = new Set(prev?.tilePlanned ?? []);
+  for (const k of prev?.tileKeys ?? []) knownEmpty.delete(k);
   for (const url of [...mapFiles, ...tileUrls]) {
-    items.push({ cache: OFFLINE_MAP, key: url, run: async (c) => {
-      if (await c.match(url)) return true;
+    items.push({ cache: OFFLINE_MAP, key: url, have: async (c) => (await c.match(url)) ? true : knownEmpty.has(url) ? 'empty' : false, run: async (c) => {
       const r = await fetchOk(url, { mode: 'cors' }, true);
       if (!r) return false; // nothing there (open sea): the map draws it empty anyway
       await c.put(url, r);
@@ -321,12 +353,19 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
   }
 
   const caches_ = { [OFFLINE_RECS]: recs, [OFFLINE_MAP]: map } as Record<string, Cache>;
-  const total = appKeys.length + mapKeys.length + items.length;
-  let done = appKeys.length + mapKeys.length;
-  let failed = 0;
+  // 3. Only what isn't saved yet is fetched and counted, so adding one place doesn't look like a full download.
   const savedKeys: Item[] = [];
+  const todo: Item[] = [];
+  await pool(items, 24, async (it) => {
+    const h = await it.have(caches_[it.cache]).catch(() => false);
+    if (h === true) savedKeys.push(it);
+    else if (h === false) todo.push(it);
+  });
+  const total = todo.length;
+  let done = 0;
+  let failed = 0;
   onProgress({ done, total });
-  await pool(items, PARALLEL, async (it) => {
+  await pool(todo, PARALLEL, async (it) => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (await it.run(caches_[it.cache])) savedKeys.push(it);
@@ -341,12 +380,12 @@ export async function downloadRecs(token: string, data: SharedRecs, getPhotos: (
   });
   if (failed) return { ok: false, failed, error: lastError };
 
-  // 3. The manifest goes last, so it only ever lists what's really saved.
+  // 4. The manifest goes last, so it only ever lists what's really saved.
   const manifest: Manifest = {
     v: 1, build: currentBuild(), savedAt: new Date().toISOString(), app: appKeys, map: mapKeys,
     recs: savedKeys.filter((k) => k.cache === OFFLINE_RECS).map((k) => k.key), photoCounts, tileSources,
     tileKeys: savedKeys.filter((k) => k.cache === OFFLINE_MAP).map((k) => k.key),
-    tilePlanned: [...tileUrls],
+    tilePlanned: [...tileUrls], recIds,
   };
   await recs.put(manifestKey(token), json(manifest));
   await tidy();

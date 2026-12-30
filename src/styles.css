@@ -710,3 +710,10 @@ details.unpinned summary { display: flex; align-items: center; gap: 6px; color: 
 .offline-bar { height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; }
 .offline-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s ease; }
 .offline-why { font-size: 12px; word-break: break-word; }
+.offline-progress { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.new-recs-lead { margin: 0 0 8px; }
+.new-recs { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.new-recs li { display: flex; gap: 10px; align-items: flex-start; }
+.new-recs-emoji { flex: none; font-size: 20px; line-height: 24px; }
+.new-recs p { margin: 2px 0 0; }
+.sheet-foot .btn-primary svg { margin-right: 6px; }

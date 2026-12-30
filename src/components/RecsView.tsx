@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, use
 import { backend, cache } from '../lib/config';
 import { openState } from '../lib/hours';
 import { openInMapsUrl, safeHttpUrl } from '../lib/maps';
-import { checkRecs, downloadRecs, lastFailure, isStale, offlineSupported, readPhotos, readRecsData, savePhotos, saveRecsData, type PackStatus, type Progress } from '../lib/offline';
+import { baselineRecIds, checkRecs, downloadRecs, lastFailure, isStale, newRecsSince, offlineSupported, readManifest, readPhotos, readRecsData, savePhotos, saveRecsData, type PackStatus, type Progress } from '../lib/offline';
 import { placeCats, placeMeta, type SharedRec, type SharedRecs } from '../lib/types';
 import { ExampleBanner, Field, Icon, Segmented, Sheet } from '../ui';
 import { CatBadges, HoursBlock, shortArea } from './Places';
@@ -116,9 +116,10 @@ export function RecsView({ token }: { token: string }) {
           <span className="wordmark"><span className="mark"><Icon name="directions" size={12} /></span>Trip HQ</span>
           <span className="live">{state === 'offline'
             ? (pack.status?.state === 'ok' ? 'No signal · using the copy saved on this phone' : 'No signal · showing the last loaded version')
-            : pack.status?.state === 'ok' && pack.st.kind === 'saved' ? 'Recommendations · saved for offline ✓' : 'Recommendations · read-only'}</span>
+            : pack.status?.state === 'ok' && pack.st.kind === 'saved' && !pack.newRecs.length ? 'Recommendations · saved for offline ✓' : 'Recommendations · read-only'}</span>
         </div>
       </header>
+      {pack.offerNew && state !== 'offline' && <NewRecsSheet pack={pack} />}
       <main className="share-main recs-main">
         {data.trip.is_example && <ExampleBanner />}
         <div className="recs-intro">
@@ -440,32 +441,56 @@ type PackUi =
   | { kind: 'unsupported' }
   | { kind: 'checking' }
   | { kind: 'none' }
-  | { kind: 'saving'; progress: Progress; background: boolean }
+  | { kind: 'saving'; progress: Progress; background: boolean; newOnly: boolean }
   | { kind: 'saved' }
   | { kind: 'partial' }
   | { kind: 'failed'; failed: number; why: string };
 
-interface Pack { st: PackUi; status: PackStatus | null; download: () => void }
+interface Pack {
+  st: PackUi;
+  status: PackStatus | null;
+  download: () => void;
+  /** Recommendations added since this phone's copy was saved (empty when nothing was saved, or nothing is new). */
+  newRecs: SharedRec[];
+  /** The pop-up offering to save the new recommendations is showing. */
+  offerNew: boolean;
+  /** What happened to the last "save the new ones": shown in the pop-up. */
+  newResult: 'idle' | 'done' | 'failed';
+  saveNew: () => void;
+  closeNew: () => void;
+}
 
-/** The offline copy of this page: what's saved, and the download. Re-checks on every visit, and when there's
- *  signal and a copy was saved before, brings it up to date by itself (only fetching what changed). */
+/** The offline copy of this page: what's saved, and the download. Re-checks on every visit. With signal and a copy
+ *  saved before: when recommendations were added since, a pop-up offers to save just the new parts (and nothing
+ *  updates by itself until then); otherwise it brings the copy up to date by itself, only fetching what changed. */
 function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, offline: boolean): Pack {
   const [st, setSt] = useState<PackUi>(() => (offlineSupported() ? { kind: 'checking' } : { kind: 'unsupported' }));
   const [status, setStatus] = useState<PackStatus | null>(null);
+  const [newRecs, setNewRecs] = useState<SharedRec[]>([]);
+  const [offerNew, setOfferNew] = useState(false);
+  const [newResult, setNewResult] = useState<'idle' | 'done' | 'failed'>('idle');
   const busy = useRef(false);
   const failReason = useRef('');
   const dataRef = useRef(data);
   dataRef.current = data;
 
-  const run = useCallback(async (background: boolean) => {
+  /** New recommendations: on the page now, not in what this phone's saved copy holds. Only once something was saved. */
+  const findNew = useCallback(async (d: SharedRecs | null): Promise<SharedRec[]> => {
+    if (!d || !offlineSupported()) return [];
+    const m = await readManifest(token);
+    if (!m) return [];
+    return newRecsSince(baselineRecIds(m, await readRecsData(token)), d);
+  }, [token]);
+
+  const run = useCallback(async (background: boolean, newOnly = false) => {
     const d = dataRef.current;
     if (!d || busy.current || !offlineSupported()) return;
     busy.current = true;
-    setSt({ kind: 'saving', progress: { done: 0, total: 0 }, background });
+    setSt({ kind: 'saving', progress: { done: 0, total: 0 }, background, newOnly });
     let failed = 0;
     failReason.current = '';
     try {
-      const r = await downloadRecs(token, d, (id) => backend.getRecsPhotos(token, id), (progress) => setSt({ kind: 'saving', progress, background }));
+      const r = await downloadRecs(token, d, (id) => backend.getRecsPhotos(token, id), (progress) => setSt({ kind: 'saving', progress, background, newOnly }));
       failed = r.ok ? 0 : Math.max(1, r.failed);
     } catch (e) {
       failed = 1;
@@ -474,10 +499,14 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
     }
     // The tick only comes from reading back what's actually stored, never from the download finishing.
     const s = await checkRecs(token, true);
+    // And the new recommendations only count as saved once the saved copy itself lists them.
+    const left = await findNew(d);
     setStatus(s);
+    setNewRecs(left);
+    if (newOnly) setNewResult(s.state === 'ok' && !failed && !left.length ? 'done' : 'failed');
     setSt(s.state === 'ok' && !failed ? { kind: 'saved' } : s.state === 'none' || !background ? { kind: 'failed', failed, why: failReason.current || lastFailure() || (s.helper ? (s.missing ? `${s.missing} of ${s.items} parts didn’t check out` : '') : 'offline helper not ready') } : { kind: 'partial' });
     busy.current = false;
-  }, [token]);
+  }, [token, findNew]);
 
   const checked = useRef(false);
   useEffect(() => {
@@ -487,21 +516,120 @@ function useOfflinePack(token: string, data: SharedRecs | null, fresh: boolean, 
       const s = await checkRecs(token);
       setStatus(s);
       setSt(s.state === 'none' ? { kind: 'none' } : s.state === 'ok' ? { kind: 'saved' } : { kind: 'partial' });
-      if (s.state !== 'none' && fresh && navigator.onLine && dataRef.current
-        && (s.state === 'partial' || (s.manifest && (await isStale(s.manifest, dataRef.current))))) void run(true);
+      const added = await findNew(dataRef.current);
+      setNewRecs(added);
+      if (s.state === 'none' || !fresh || !navigator.onLine || !dataRef.current) return;
+      // New recommendations: ask first, and leave the saved copy as it is until they say yes.
+      if (added.length) setOfferNew(true);
+      else if (s.state === 'partial' || (s.manifest && (await isStale(s.manifest, dataRef.current)))) void run(true);
     })();
-  }, [token, fresh, offline, run]);
+  }, [token, fresh, offline, run, findNew]);
 
-  return { st, status, download: () => void run(false) };
+  // The page refreshes when it's opened again: look again for recommendations added since.
+  useEffect(() => {
+    if (!checked.current || busy.current) return;
+    void findNew(data).then((added) => {
+      setNewRecs(added);
+      if (added.length && fresh && navigator.onLine) setNewResult((r) => (r === 'done' ? 'idle' : r));
+    });
+  }, [data, fresh, findNew]);
+
+  return {
+    st, status, newRecs, offerNew, newResult,
+    download: () => void run(false),
+    saveNew: () => { setOfferNew(true); setNewResult('idle'); void run(false, true); },
+    closeNew: () => setOfferNew(false),
+  };
+}
+
+/** The first sentence of the note, as a one-line reason. */
+const recLine = (p: SharedRec) => {
+  const t = (p.rec_note ?? '').trim();
+  const m = t.match(/^[\s\S]*?[.!?](?=\s|$)/);
+  return (m ? m[0] : t).slice(0, 140);
+};
+
+/** The pop-up when recommendations were added after this phone saved the page. */
+function NewRecsSheet({ pack }: { pack: Pack }) {
+  const { st, newResult } = pack;
+  // Keep naming the places once they're saved (the live list of new ones is empty by then).
+  const last = useRef(pack.newRecs);
+  if (pack.newRecs.length) last.current = pack.newRecs;
+  const newRecs = last.current;
+  const saving = st.kind === 'saving';
+  const many = newRecs.length > 1;
+  const title = newResult === 'done' ? 'Saved for offline' : many ? 'New recommendations' : 'New recommendation';
+  if (newResult === 'done') {
+    return (
+      <Sheet title={title} onClose={pack.closeNew} footer={<button className="btn btn-primary" onClick={pack.closeNew}>Done</button>}>
+        <div className="offline-row">
+          <span className="offline-tick" aria-hidden="true"><Icon name="check" size={20} /></span>
+          <p className="muted small">Checked on this phone just now. The new {many ? 'places open' : 'place opens'} with no signal, along with everything you saved before.</p>
+        </div>
+      </Sheet>
+    );
+  }
+  const shown = newRecs;
+  return (
+    <Sheet title={title} onClose={pack.closeNew}
+      footer={saving ? undefined : (
+        <>
+          <button className="btn btn-primary" onClick={pack.saveNew}><Icon name="download" size={18} />{newResult === 'failed' ? 'Try again' : 'Save offline'}</button>
+          <button className="btn" onClick={pack.closeNew}>Not now</button>
+        </>
+      )}>
+      <p className="muted small new-recs-lead">Added since you saved this page for offline:</p>
+      <ul className="new-recs">
+        {shown.map((p) => (
+          <li key={p.id}>
+            <span className="new-recs-emoji" aria-hidden="true">{placeMeta(p).emoji}</span>
+            <div><strong>{p.name}</strong>{recLine(p) && <p className="muted small">{recLine(p)}</p>}</div>
+          </li>
+        ))}
+      </ul>
+      {saving ? (
+        <SaveProgress st={st} />
+      ) : newResult === 'failed' ? (
+        <p className="muted small">That didn’t finish, so the copy on this phone is as it was. Check your signal and try again.</p>
+      ) : (
+        <p className="muted small">Save {many ? 'them' : 'it'} so {many ? 'they open' : 'it opens'} with no signal too. Only the new parts download, not the whole page again.</p>
+      )}
+    </Sheet>
+  );
+}
+
+function SaveProgress({ st }: { st: Extract<PackUi, { kind: 'saving' }> }) {
+  const { done, total } = st.progress;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="offline-progress" aria-live="polite">
+      <div className="offline-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={done}>
+        <span style={{ width: total ? `${pct}%` : '4%' }} />
+      </div>
+      <p className="muted small">{total ? `${done} of ${total} saved (${pct}%)` : 'Getting ready…'} Keep this page open until the tick shows.</p>
+    </div>
+  );
 }
 
 function OfflineCard({ pack, offline }: { pack: Pack; offline: boolean }) {
-  const { st, status } = pack;
+  const { st, status, newRecs } = pack;
   if (st.kind === 'unsupported') {
     return <section className="card offline-card"><p className="muted small">This browser can’t save the page for offline use. Open the link in Safari or Chrome to save it.</p></section>;
   }
   const mb = status?.bytes ? Math.max(1, Math.round(status.bytes / 1e6)) : null;
   const when = status?.savedAt ? new Date(status.savedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  if (st.kind === 'saved' && newRecs.length) {
+    const names = newRecs.map((p) => p.name).join(', ');
+    return (
+      <section className="card offline-card" aria-live="polite">
+        <h2>{newRecs.length > 1 ? 'New recommendations to save' : 'New recommendation to save'}</h2>
+        <p className="muted small">Added since you saved this page: {names}. Everything else is saved on this phone{when ? ` (saved ${when})` : ''}.</p>
+        {offline
+          ? <p className="muted small">{newRecs.length > 1 ? 'These aren’t' : 'This isn’t'} fully saved yet, so photos may not show. Save {newRecs.length > 1 ? 'them' : 'it'} next time you have signal.</p>
+          : <button className="btn btn-primary offline-btn" onClick={pack.saveNew}><Icon name="download" size={18} />Save {newRecs.length > 1 ? 'them' : 'it'} offline</button>}
+      </section>
+    );
+  }
   if (st.kind === 'saved') {
     return (
       <section className="card offline-card done" aria-live="polite">
@@ -520,15 +648,10 @@ function OfflineCard({ pack, offline }: { pack: Pack; offline: boolean }) {
     );
   }
   if (st.kind === 'saving') {
-    const { done, total } = st.progress;
-    const pct = total ? Math.round((done / total) * 100) : 0;
     return (
       <section className="card offline-card" aria-live="polite">
-        <h2>{st.background ? 'Updating your offline copy…' : 'Saving for offline…'}</h2>
-        <div className="offline-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={done}>
-          <span style={{ width: total ? `${pct}%` : '4%' }} />
-        </div>
-        <p className="muted small">{total ? `${done} of ${total} saved (${pct}%)` : 'Getting ready…'} Keep this page open until the tick shows.</p>
+        <h2>{st.newOnly ? (newRecs.length > 1 ? 'Saving the new recommendations…' : 'Saving the new recommendation…') : st.background ? 'Updating your offline copy…' : 'Saving for offline…'}</h2>
+        <SaveProgress st={st} />
       </section>
     );
   }
