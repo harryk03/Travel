@@ -840,7 +840,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   const [f, setF] = useState({
     name: initial.name ?? '', address: initial.address ?? '',
     maps_url: initial.maps_url ?? '', notes: initial.notes ?? '', phone: initial.phone ? fmtPhone(initial.phone) : '',
-    website: initial.website ?? '',
+    website: initial.website ?? '', source_url: initial.source_url ?? '',
   });
   // Categories (migration 018: several per place; before it, one). The first one is the main category,
   // used for the map pin and when adding the place to the itinerary.
@@ -865,11 +865,17 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
   const extras = Boolean(data.placeExtras);
   const website = normalizeWebsite(f.website);
   const websiteOk = !f.website.trim() || Boolean(website);
+  // Post link (migration 007): the Instagram/TikTok post the place came from. Editable, so a dead post can be
+  // swapped for a new one. Pasted share text works too: the first link in it is used.
+  const sourceOn = backend.mode === 'demo' || data.places.some((p) => p.source_url !== undefined) || initial.source_url != null;
+  const sourceUrl = f.source_url.trim() ? safeHttpUrl(extractUrl(f.source_url) ?? f.source_url) : null;
+  const sourceOk = !f.source_url.trim() || Boolean(sourceUrl);
   // Save stays tappable; if something needs fixing it says what, instead of a grey button with no reason.
   const problems = [
     !f.name.trim() && 'Add a name',
     !phoneOk && 'Check the phone number: digits only, e.g. +62 821 3573 2415',
     !websiteOk && 'Check the website, e.g. bendbali.com',
+    !sourceOk && 'Check the post link: paste the whole link, e.g. https://vt.tiktok.com/…',
     cats.length === 0 && 'Pick at least one category',
     newCustom && (newCustom.emoji.trim() || newCustom.label.trim()) && 'Tap Add to finish the custom category, or cancel it',
     usedRows.some((r) => !r.label.trim()) && 'Name each other location, e.g. Seseh',
@@ -923,7 +929,7 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       // A new link with coordinates moves the pin; one without (a search or place-ID link) keeps the old pin.
       lat: parsed?.lat != null ? parsed.lat : initial.lat ?? null, lng: parsed?.lat != null ? parsed.lng : initial.lng ?? null,
       // Only sent when used, so saving still works before migration 007 has run.
-      ...(initial.source_url ? { source_url: safeHttpUrl(initial.source_url) } : {}),
+      ...(sourceOn && (sourceUrl || initial.source_url) ? { source_url: sourceUrl } : {}),
       // Same for phone (migration 008): only sent when there is one, or to clear one.
       ...(f.phone.trim() || initial.phone ? { phone: f.phone.trim() || null } : {}),
       // Same for the migration 010 fields.
@@ -1034,6 +1040,11 @@ function PlaceForm({ initial, inboxId, onClose, onSaved, onRemove }: { initial: 
       {(extras || initial.website) && (
         <Field label="Website (optional)" hint={websiteOk ? undefined : 'A web address, e.g. bendbali.com'}>
           <input value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} inputMode="url" placeholder="e.g. bendbali.com" autoCapitalize="off" autoCorrect="off" />
+        </Field>
+      )}
+      {sourceOn && (
+        <Field label="Post link (optional)" hint={sourceOk ? 'The Instagram or TikTok post about this place. If the post is gone, paste a new link here.' : 'Paste the whole link, e.g. https://vt.tiktok.com/…'}>
+          <input value={f.source_url} onChange={(e) => setF({ ...f, source_url: e.target.value })} inputMode="url" placeholder="https://www.tiktok.com/… or instagram.com/…" autoCapitalize="off" autoCorrect="off" />
         </Field>
       )}
       <Field label="Notes (optional)" hint={recsOn ? 'Only the group sees these.' : undefined}><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
